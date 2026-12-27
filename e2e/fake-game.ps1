@@ -2,6 +2,7 @@
 param([string]$Log)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $form = New-Object System.Windows.Forms.Form
+$form.Text = 'Fake Quest'
 $form.FormBorderStyle = 'None'
 $form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $form.StartPosition = 'Manual'

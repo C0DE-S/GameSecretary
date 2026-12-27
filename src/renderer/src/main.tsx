@@ -1,6 +1,16 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { addImage, createNote, noteTitle, saveNow, startSaving, toast, useApp } from './store'
+import {
+  addImage,
+  createNote,
+  followGame,
+  noteTitle,
+  saveNow,
+  shownWidgets,
+  startSaving,
+  toast,
+  useApp
+} from './store'
 import './styles.css'
 import { translate } from './i18n'
 import { applyTheme } from './theme'
@@ -16,13 +26,13 @@ async function start(): Promise<void> {
         case 'mode':
           if (event.mode === 'passive') {
             ;(document.activeElement as HTMLElement | null)?.blur()
-            set({ mode: 'passive', pinsVisible: event.pinsVisible, panel: null, shot: null })
+            set({ mode: 'passive', pinsVisible: event.pinsVisible, panel: null, shot: null, toasts: [], previewing: '' })
             window.gs.discardShot()
             void saveNow()
           } else set({ mode: 'active' })
           // Two frames: one to draw, one to be sure it reached the screen.
           requestAnimationFrame(() =>
-            requestAnimationFrame(() => window.gs.modeRendered(event.token, get().data.widgets.some((w) => w.pinned)))
+            requestAnimationFrame(() => window.gs.modeRendered(event.token, shownWidgets(get().data).some((w) => w.pinned)))
           )
           break
         case 'shot':
@@ -32,9 +42,12 @@ async function start(): Promise<void> {
           const id = addImage(event.image, get().currentNoteId)
           const note = get().data.notes.find((n) => n.id === id)!
           const name = noteTitle(note) || translate(get().data.settings.lang, 'untitledNote')
-          if (get().mode === 'active') toast('imageAdded', { values: { name } })
+          toast('imageAdded', { values: { name } })
           break
         }
+        case 'game':
+          followGame(event.game)
+          break
         case 'newNote':
           createNote()
           break
@@ -50,7 +63,7 @@ async function start(): Promise<void> {
   })
 
   const { state, failedHotkeys, recovered } = await ready
-  const lastNote = state.widgets.findLast((w) => w.kind === 'note')
+  const lastNote = shownWidgets(state).findLast((w) => w.kind === 'note')
   set({ data: state, failedHotkeys, currentNoteId: lastNote?.refId ?? '' })
   applyTheme(state.settings)
   useApp.subscribe((s, before) => {

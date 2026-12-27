@@ -52,10 +52,10 @@ test.afterEach(async () => {
 })
 
 test('a pinned note stays above the game while the game gets every key and click', async () => {
-  await page.getByRole('button', { name: /^新しいメモ/ }).click()
+  await page.getByRole('button', { name: 'メモ', exact: true }).click()
   await page.keyboard.insertText('ボスの弱点は炎。\n左の柱の裏に宝箱がある。')
   const note = page.locator('[data-widget=note]')
-  await note.getByRole('button', { name: /^ピン留め/ }).click()
+  await note.getByRole('button', { name: 'ゲーム中も表示' }).click()
   photograph('open')
   const box = (await note.boundingBox())!
   const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor)
@@ -105,7 +105,7 @@ test('closing the overlay gives the keyboard back without a click', async () => 
 test('a clickable pin takes clicks, and the rest still goes to the game', async () => {
   await page.getByRole('button', { name: '設定' }).click()
   await page.getByRole('tab', { name: '全般' }).click()
-  await page.getByLabel(/^ピン留めしたものをクリック/).check()
+  await page.getByLabel(/^ゲーム中に表示しているメモやToDoを操作する/).check()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-mode=passive]')).toBeAttached()
@@ -114,7 +114,7 @@ test('a clickable pin takes clicks, and the rest still goes to the game', async 
   await page.getByRole('button', { name: 'ToDo' }).click()
   await page.getByPlaceholder('やることを追加').fill('剣を作る')
   await page.keyboard.press('Enter')
-  await page.locator('[data-widget=todo]').getByRole('button', { name: /^ピン留め/ }).click()
+  await page.locator('[data-widget=todo]').getByRole('button', { name: 'ゲーム中も表示' }).click()
   const box = page.getByRole('checkbox', { name: '剣を作る' })
   const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor)
   pressHotkey('g')
@@ -131,10 +131,10 @@ test('a clickable pin takes clicks, and the rest still goes to the game', async 
 })
 
 test('screenshots show the game without the overlay on it', async () => {
-  await page.getByRole('button', { name: /^新しいメモ/ }).click()
+  await page.getByRole('button', { name: 'メモ', exact: true }).click()
   await page.keyboard.insertText('写らないメモ')
   const note = page.locator('[data-widget=note]')
-  await note.getByRole('button', { name: /^ピン留め/ }).click()
+  await note.getByRole('button', { name: 'ゲーム中も表示' }).click()
   const box = (await note.boundingBox())!
   pressHotkey('g')
   await expect.poll(async () => (await windowState(app)).focusable).toBe(false)
@@ -159,4 +159,22 @@ test('screenshots show the game without the overlay on it', async () => {
   await page.waitForTimeout(300)
   const [onNote] = photograph('after-screenshot', [[box.x + box.width / 2, box.y + box.height / 2]])
   expect(onNote).not.toBe(GAME_COLOR)
+})
+
+test('recognizes the game in front and opens its notebook again next time', async () => {
+  const notebook = page.getByRole('button', { name: 'ノート: Fake Quest' })
+  await expect(notebook).toBeVisible()
+  await page.getByRole('button', { name: 'メモ', exact: true }).click()
+  await page.keyboard.insertText('宝箱は左の柱の裏')
+  await page.locator('[data-widget=note]').getByRole('button', { name: 'ゲーム中も表示' }).click()
+  await notebook.click()
+  await page.getByRole('button', { name: '共通', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'ノート: 共通' })).toBeVisible()
+  await app.close()
+
+  clickWindows(5, 5)
+  ;({ app, page } = await launchApp(dir))
+  await expect(page.getByRole('button', { name: 'ノート: Fake Quest' })).toBeVisible()
+  pressHotkey('g')
+  await expect(page.locator('[data-mode=passive] [data-widget=note]')).toBeVisible()
 })

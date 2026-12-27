@@ -46,8 +46,23 @@ export interface TextElement {
 
 export type NoteElement = StrokeElement | ImageElement | TextElement
 
+/** A bundle of notes and to-do lists, usually for one game. */
+export interface Notebook {
+  id: string
+  name: string
+  /** Keys of the games that switch to this notebook. See identifyGame. */
+  games: string[]
+}
+
+export interface Game {
+  key: string
+  name: string
+}
+
 export interface Note {
   id: string
+  /** Empty for the shared notebook, which is shown with every other one. */
+  notebookId: string
   title: string
   elements: NoteElement[]
   updatedAt: number
@@ -61,6 +76,7 @@ export interface TodoItem {
 
 export interface TodoList {
   id: string
+  notebookId: string
   title: string
   items: TodoItem[]
   updatedAt: number
@@ -104,6 +120,8 @@ export interface Settings {
   dock: 'bottom' | 'top'
   display: 'cursor' | 'primary'
   clickablePins: boolean
+  /** Follow the game in front to its notebook. */
+  followGame: boolean
   openAtLogin: boolean
   hotkeys: Record<HotkeyAction, string>
   welcomed: boolean
@@ -111,6 +129,8 @@ export interface Settings {
 
 export interface AppState {
   version: 1
+  notebooks: Notebook[]
+  currentNotebookId: string
   notes: Note[]
   todoLists: TodoList[]
   /** Open windows, back to front. */
@@ -138,6 +158,7 @@ export type OverlayEvent =
   | { type: 'shot'; shot: Shot }
   | { type: 'image'; image: ImageRef }
   | { type: 'newNote' }
+  | { type: 'game'; game: Game }
   | { type: 'error'; code: 'capture' | 'save' }
   | { type: 'flush' }
 

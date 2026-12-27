@@ -1,13 +1,32 @@
-import { Calculator as CalcIcon, Gamepad2, LibraryBig, ListTodo, Scissors, Settings, StickyNote } from 'lucide-react'
+import {
+  BookOpen,
+  Calculator as CalcIcon,
+  Camera,
+  ChevronsUpDown,
+  Gamepad2,
+  ListTodo,
+  Settings,
+  StickyNote,
+  type LucideIcon
+} from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { CaptureLayer } from './components/CaptureLayer'
-import { IconButton } from './components/common'
-import { LibraryPanel } from './components/LibraryPanel'
+import { NotebookPanel } from './components/NotebookPanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import { WidgetFrame } from './components/WidgetFrame'
 import { hotkeyLabel } from './hotkeys'
 import { useT } from './i18n'
-import { createNote, dismissToast, openTodo, openWidget, updateSettings, useApp, type Panel } from './store'
+import {
+  createNote,
+  currentNotebook,
+  dismissToast,
+  openTodo,
+  openWidget,
+  shownWidgets,
+  updateSettings,
+  useApp,
+  type Panel
+} from './store'
 
 function useViewport(): [number, number] {
   const [size, setSize] = useState<[number, number]>([innerWidth, innerHeight])
@@ -46,8 +65,10 @@ function useClickablePins(enabled: boolean): void {
 export function App(): ReactNode {
   const active = useApp((s) => s.mode === 'active')
   const pinsVisible = useApp((s) => s.pinsVisible)
-  const widgets = useApp((s) => s.data.widgets)
-  const settings = useApp((s) => s.data.settings)
+  const data = useApp((s) => s.data)
+  const previewing = useApp((s) => s.previewing)
+  const { settings } = data
+  const widgets = shownWidgets(data)
   const panel = useApp((s) => s.panel)
   const shot = useApp((s) => s.shot)
   const viewport = useViewport()
@@ -71,7 +92,7 @@ export function App(): ReactNode {
 
   return (
     <div className="relative h-full" data-mode={active ? 'active' : 'passive'}>
-      {active && <div className="absolute inset-0" style={{ background: `rgb(0 0 0 / ${settings.dim})` }} data-backdrop />}
+      {active && <div className="absolute inset-0" style={{ background: `rgb(0 0 0 / ${previewing ? 0 : settings.dim})` }} data-backdrop />}
       {/* Keep the order of the elements fixed: moving one would drop its focus and scroll position. */}
       {shown
         .toSorted((a, b) => a.id.localeCompare(b.id))
@@ -87,9 +108,14 @@ export function App(): ReactNode {
         >
           <Toasts />
           {!settings.welcomed && <Welcome />}
-          {panel === 'library' && <LibraryPanel />}
+          {panel === 'notebooks' && <NotebookPanel />}
           {panel === 'settings' && <SettingsPanel />}
           <Dock />
+        </div>
+      )}
+      {!active && (
+        <div className="absolute inset-x-0 top-4 flex justify-center">
+          <Toasts />
         </div>
       )}
       {active && shot && <CaptureLayer shot={shot} />}
@@ -97,25 +123,61 @@ export function App(): ReactNode {
   )
 }
 
+function DockButton({ icon: Icon, text, label, pressed, onClick }: {
+  icon: LucideIcon
+  text: string
+  label?: string
+  pressed?: boolean
+  onClick: () => void
+}): ReactNode {
+  return (
+    <button type="button" className="icon-btn h-12! w-auto! min-w-14 gap-0.5 px-1.5 text-xs" title={label ?? text} aria-pressed={pressed} onClick={onClick}>
+      <Icon size="1.55em" strokeWidth={1.8} />
+      {text}
+    </button>
+  )
+}
+
 function Dock(): ReactNode {
   const t = useT()
   const panel = useApp((s) => s.panel)
   const hotkeys = useApp((s) => s.data.settings.hotkeys)
+  const notebook = useApp(currentNotebook)
+  const playing = useApp((s) => s.game !== null)
   const togglePanel = (name: Panel): void => useApp.setState({ panel: panel === name ? null : name })
   const withKey = (label: string, key: string): string => (key ? `${label} (${hotkeyLabel(key)})` : label)
-  const big = 'size-10! text-lg'
+  const name = notebook ? notebook.name.trim() || t('untitledNotebook') : t('shared')
   return (
     <nav className="panel flex items-center gap-1 p-1.5">
-      <IconButton className={big} icon={StickyNote} label={withKey(t('newNote'), hotkeys.newNote)} onClick={() => createNote()} />
-      <IconButton className={big} icon={ListTodo} label={t('todo')} onClick={openTodo} />
-      <IconButton className={big} icon={CalcIcon} label={t('calc')} onClick={() => openWidget('calc')} />
-      <IconButton className={big} icon={Scissors} label={withKey(t('capture'), hotkeys.captureRegion)} onClick={() => window.gs.capture()} />
-      <span className="mx-1 h-6 w-px bg-base-300" />
-      <IconButton className={big} icon={LibraryBig} label={t('library')} pressed={panel === 'library'} onClick={() => togglePanel('library')} />
-      <IconButton className={big} icon={Settings} label={t('settings')} pressed={panel === 'settings'} onClick={() => togglePanel('settings')} />
-      <button type="button" className="btn btn-primary ml-1 h-10" title={withKey(t('backToGame'), hotkeys.toggle)} onClick={() => window.gs.setMode('passive')}>
-        <Gamepad2 size="1.2em" />
-        {t('backToGame')}
+      <button
+        type="button"
+        className="icon-btn h-12! w-auto! max-w-56 grid-cols-[auto_1fr_auto] gap-2 px-3 text-left"
+        title={`${t('notebook')}: ${name}`}
+        aria-label={`${t('notebook')}: ${name}`}
+        aria-pressed={panel === 'notebooks'}
+        onClick={() => togglePanel('notebooks')}
+      >
+        <BookOpen size="1.4em" strokeWidth={1.8} />
+        <span className="min-w-0">
+          <span className="block text-xs">{t('notebook')}</span>
+          <span className="block truncate font-semibold">{name}</span>
+        </span>
+        <ChevronsUpDown size="1em" className="opacity-60" />
+      </button>
+      <span className="mx-1 h-8 w-px bg-base-300" />
+      <DockButton icon={StickyNote} text={t('dockNote')} label={withKey(t('newNote'), hotkeys.newNote)} onClick={() => createNote()} />
+      <DockButton icon={ListTodo} text={t('todo')} onClick={openTodo} />
+      <DockButton icon={CalcIcon} text={t('calc')} onClick={() => openWidget('calc')} />
+      <DockButton icon={Camera} text={t('dockCapture')} label={withKey(t('capture'), hotkeys.captureRegion)} onClick={() => window.gs.capture()} />
+      <DockButton icon={Settings} text={t('settings')} pressed={panel === 'settings'} onClick={() => togglePanel('settings')} />
+      <button
+        type="button"
+        className="btn btn-primary ml-1 h-12"
+        title={withKey(t(playing ? 'backToGame' : 'close'), hotkeys.toggle)}
+        onClick={() => window.gs.setMode('passive')}
+      >
+        {playing && <Gamepad2 size="1.2em" />}
+        {t(playing ? 'backToGame' : 'close')}
       </button>
     </nav>
   )
@@ -129,6 +191,7 @@ function Welcome(): ReactNode {
       <h1 className="text-xl font-semibold">{t('welcomeTitle')}</h1>
       <p>{t('welcomeBody')}</p>
       <p>{t('welcomePin')}</p>
+      <p>{t('welcomeScreen')}</p>
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5">
         {(['toggle', 'captureRegion', 'captureInstant', 'newNote'] as const).map((action) => (
           <div key={action} className="contents">

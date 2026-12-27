@@ -4,6 +4,7 @@ import {
   type HotkeyAction,
   type Lang,
   type Note,
+  type Notebook,
   type NoteElement,
   type Point,
   type Settings,
@@ -19,6 +20,9 @@ export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   togglePins: 'Control+Alt+H'
 }
 
+/** The interface sizes on offer. */
+export const SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
+
 export const IMAGE_FILE = /^[0-9a-f-]{36}\.png$/
 
 export function defaultSettings(lang: Lang): Settings {
@@ -28,11 +32,12 @@ export function defaultSettings(lang: Lang): Settings {
     overrides: { base: '', content: '', primary: '', radius: null },
     font: 'sans',
     scale: 1,
-    panelOpacity: 0.96,
+    panelOpacity: 0.95,
     dim: 0.35,
     dock: 'bottom',
     display: 'cursor',
     clickablePins: false,
+    followGame: true,
     openAtLogin: false,
     hotkeys: { ...DEFAULT_HOTKEYS },
     welcomed: false
@@ -40,7 +45,7 @@ export function defaultSettings(lang: Lang): Settings {
 }
 
 export function defaultState(lang: Lang): AppState {
-  return { version: 1, notes: [], todoLists: [], widgets: [], settings: defaultSettings(lang) }
+  return { version: 1, notebooks: [], currentNotebookId: '', notes: [], todoLists: [], widgets: [], settings: defaultSettings(lang) }
 }
 
 type Raw = Record<string, unknown>
@@ -78,12 +83,13 @@ export function normalizeSettings(value: unknown, lang: Lang): Settings {
     theme: /^[a-z0-9-]+$/.test(str(s.theme)) ? str(s.theme) : d.theme,
     overrides: normalizeOverrides(s.overrides),
     font: oneOf(s.font, ['sans', 'rounded', 'serif', 'mono'], d.font),
-    scale: num(s.scale, d.scale, 0.8, 1.6),
+    scale: SCALES.reduce((a, b) => (Math.abs(b - num(s.scale, d.scale)) < Math.abs(a - num(s.scale, d.scale)) ? b : a)),
     panelOpacity: num(s.panelOpacity, d.panelOpacity, 0.4, 1),
     dim: num(s.dim, d.dim, 0, 0.8),
     dock: oneOf(s.dock, ['bottom', 'top'], d.dock),
     display: oneOf(s.display, ['cursor', 'primary'], d.display),
     clickablePins: bool(s.clickablePins, d.clickablePins),
+    followGame: bool(s.followGame, d.followGame),
     openAtLogin: bool(s.openAtLogin, d.openAtLogin),
     hotkeys,
     welcomed: bool(s.welcomed, d.welcomed)
@@ -124,12 +130,25 @@ function normalizeElement(value: unknown): NoteElement | null {
 /** Accepts anything read from disk and returns a state the app can safely use. */
 export function normalizeState(value: unknown, lang: Lang): AppState {
   const s = obj(value)
+  const notebooks = arr(s.notebooks)
+    .map(obj)
+    .filter((b) => str(b.id))
+    .map(
+      (b): Notebook => ({
+        id: str(b.id),
+        name: str(b.name),
+        games: arr(b.games).filter((g) => typeof g === 'string')
+      })
+    )
+  // Anything in a notebook that no longer exists moves to the shared one, so it stays reachable.
+  const notebook = (id: unknown): string => (notebooks.some((b) => b.id === id) ? str(id) : '')
   const notes = arr(s.notes)
     .map(obj)
     .filter((n) => str(n.id))
     .map(
       (n): Note => ({
         id: str(n.id),
+        notebookId: notebook(n.notebookId),
         title: str(n.title),
         elements: arr(n.elements)
           .map(normalizeElement)
@@ -143,6 +162,7 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
     .map(
       (l): TodoList => ({
         id: str(l.id),
+        notebookId: notebook(l.notebookId),
         title: str(l.title),
         items: arr(l.items)
           .map(obj)
@@ -168,7 +188,15 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
         opacity: num(w.opacity, 0.85, 0.2, 1)
       })
     )
-  return { version: 1, notes, todoLists, widgets, settings: normalizeSettings(s.settings, lang) }
+  return {
+    version: 1,
+    notebooks,
+    currentNotebookId: notebook(s.currentNotebookId),
+    notes,
+    todoLists,
+    widgets,
+    settings: normalizeSettings(s.settings, lang)
+  }
 }
 
 export function referencedImages(state: AppState): Set<string> {

@@ -10,7 +10,7 @@ let dir: string
 let storage: Storage
 const withTodo = (title: string): AppState => ({
   ...defaultState('ja'),
-  todoLists: [{ id: 't', title, items: [{ id: 'i', text: 'x', done: true }], updatedAt: 1 }]
+  todoLists: [{ id: 't', notebookId: '', title, items: [{ id: 'i', text: 'x', done: true }], updatedAt: 1 }]
 })
 
 beforeEach(() => {
@@ -51,6 +51,20 @@ describe('Storage', () => {
 })
 
 describe('normalizeState', () => {
+  it('moves the contents of a missing notebook to the shared one', () => {
+    const state = normalizeState(
+      {
+        notebooks: [{ id: 'a', name: 'A', games: ['store:a', 1] }],
+        currentNotebookId: 'gone',
+        notes: [{ id: '1', notebookId: 'a' }, { id: '2', notebookId: 'gone' }, { id: '3' }]
+      },
+      'ja'
+    )
+    expect(state.notebooks).toEqual([{ id: 'a', name: 'A', games: ['store:a'] }])
+    expect(state.currentNotebookId).toBe('')
+    expect(state.notes.map((n) => n.notebookId)).toEqual(['a', '', ''])
+  })
+
   it('drops damaged parts and keeps the rest', () => {
     const state = normalizeState(
       {

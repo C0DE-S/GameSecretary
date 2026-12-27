@@ -1,22 +1,24 @@
 import { X } from 'lucide-react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { DEFAULT_HOTKEYS, defaultSettings, normalizeSettings } from '../../../shared/state'
+import { DEFAULT_HOTKEYS, SCALES, defaultSettings, normalizeSettings } from '../../../shared/state'
 import { HOTKEY_ACTIONS, type HotkeyAction, type Settings, type ThemeOverrides } from '../../../shared/types'
 import { acceleratorFrom, hotkeyLabel } from '../hotkeys'
 import { useT, type Key } from '../i18n'
 import { toast, updateSettings, useApp } from '../store'
-import { THEMES, pickLook } from '../theme'
-import { IconButton } from './common'
+import { DARK_THEMES, LIGHT_THEMES, THEMES, pickLook } from '../theme'
+import { IconButton, TransparencySlider } from './common'
 
 const TABS = ['tabLook', 'tabKeys', 'tabGeneral'] as const
 
 export function SettingsPanel(): ReactNode {
   const t = useT()
+  const previewing = useApp((s) => s.previewing === 'all')
   const [tab, setTab] = useState<(typeof TABS)[number]>('tabLook')
   return (
     <section
       className="panel flex h-[min(42rem,80vh)] w-[34rem] max-w-[94vw] flex-col"
-      style={{ '--panel-opacity': '100%' } as React.CSSProperties}
+      // Solid for reading, except while the transparency is being tried out.
+      style={previewing ? undefined : ({ '--panel-opacity': '100%' } as React.CSSProperties)}
       aria-label={t('settings')}
     >
       <div className="flex items-center gap-2 p-2">
@@ -127,28 +129,32 @@ function Look(): ReactNode {
 
   return (
     <>
-      <fieldset>
-        <legend className="mb-2 font-semibold">{t('theme')}</legend>
-        <div className="grid grid-cols-3 gap-2">
-          {THEMES.map((name) => (
-            <button
-              key={name}
-              type="button"
-              data-theme={name}
-              aria-pressed={settings.theme === name}
-              className={`flex cursor-pointer items-center gap-2 rounded-md border border-base-content/20 bg-base-100 px-2 py-1.5 text-base-content ${
-                settings.theme === name ? 'ring-2 ring-primary ring-offset-2 ring-offset-base-100' : ''
-              }`}
-              onClick={() => updateSettings({ theme: name })}
-            >
-              <span className="flex-1 truncate text-left text-sm">{name}</span>
-              {['bg-primary', 'bg-secondary', 'bg-accent'].map((c) => (
-                <span key={c} className={`h-4 w-1.5 rounded-full ${c}`} />
-              ))}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+      {([['darkThemes', DARK_THEMES], ['lightThemes', LIGHT_THEMES]] as const).map(([title, names]) => (
+        <fieldset key={title}>
+          <legend className="mb-2 font-semibold">{t(title)}</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {names.map((name) => (
+              <button
+                key={name}
+                type="button"
+                data-theme={name}
+                aria-pressed={settings.theme === name}
+                className={`flex cursor-pointer items-center gap-2 rounded-md border border-base-content/20 bg-base-100 px-2 py-1.5 text-base-content ${
+                  settings.theme === name ? 'ring-2 ring-primary ring-offset-2 ring-offset-base-100' : ''
+                }`}
+                onClick={() => updateSettings({ theme: name })}
+              >
+                <span className="flex-1 truncate text-left text-sm capitalize">
+                  {name === 'secretary-dark' ? t('themeDark') : name === 'secretary-light' ? t('themeLight') : name}
+                </span>
+                {['bg-primary', 'bg-secondary', 'bg-accent'].map((c) => (
+                  <span key={c} className={`h-4 w-1.5 rounded-full ${c}`} />
+                ))}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ))}
       <fieldset className="space-y-3">
         <legend className="mb-2 font-semibold">{t('colors')}</legend>
         {colors.map(([key, label]) => (
@@ -181,8 +187,26 @@ function Look(): ReactNode {
           options={[['sans', t('fontSans')], ['rounded', t('fontRounded')], ['serif', t('fontSerif')], ['mono', t('fontMono')]]}
           onChange={(font) => updateSettings({ font })}
         />
-        <Slider label={t('scale')} value={settings.scale} min={0.8} max={1.6} step={0.1} format={percent} onChange={(scale) => updateSettings({ scale })} />
-        <Slider label={t('panelOpacity')} value={settings.panelOpacity} min={0.4} max={1} step={0.02} format={percent} onChange={(panelOpacity) => updateSettings({ panelOpacity })} />
+        {/* A list instead of a slider: the panel itself changes size, so a slider would move away from the mouse. */}
+        <Choice
+          label={t('scale')}
+          value={String(settings.scale)}
+          options={SCALES.map((n) => [String(n), percent(n)])}
+          onChange={(scale) => updateSettings({ scale: Number(scale) })}
+        />
+        <Row label={t('panelOpacity')}>
+          {(id) => (
+            <TransparencySlider
+              id={id}
+              target="all"
+              label={t('panelOpacity')}
+              opacity={settings.panelOpacity}
+              min={0.4}
+              className="w-44"
+              onChange={(panelOpacity) => updateSettings({ panelOpacity })}
+            />
+          )}
+        </Row>
         <Slider label={t('dim')} value={settings.dim} min={0} max={0.8} step={0.05} format={percent} onChange={(dim) => updateSettings({ dim })} />
         <Choice label={t('dock')} value={settings.dock} options={[['bottom', t('dockBottom')], ['top', t('dockTop')]]} onChange={(dock) => updateSettings({ dock })} />
       </div>
@@ -273,7 +297,7 @@ function Hotkeys(): ReactNode {
 function General(): ReactNode {
   const t = useT()
   const settings = useApp((s) => s.data.settings)
-  const toggle = (label: Key, key: 'clickablePins' | 'openAtLogin', hint?: Key): ReactNode => (
+  const toggle = (label: Key, key: 'clickablePins' | 'openAtLogin' | 'followGame', hint?: Key): ReactNode => (
     <Row label={t(label)} hint={hint && t(hint)}>
       {(id) => (
         <input id={id} type="checkbox" className="toggle toggle-primary" checked={settings[key]} onChange={(e) => updateSettings({ [key]: e.target.checked } as Partial<Settings>)} />
@@ -284,6 +308,7 @@ function General(): ReactNode {
     <>
       <Choice label={t('language')} value={settings.lang} options={[['ja', '日本語'], ['en', 'English']]} onChange={(lang) => updateSettings({ lang })} />
       <Choice label={t('display')} value={settings.display} options={[['cursor', t('displayCursor')], ['primary', t('displayPrimary')]]} onChange={(display) => updateSettings({ display })} />
+      {toggle('followGame', 'followGame', 'followGameHint')}
       {toggle('clickablePins', 'clickablePins', 'clickablePinsHint')}
       {toggle('openAtLogin', 'openAtLogin')}
       <div className="flex gap-2">

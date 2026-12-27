@@ -1,4 +1,4 @@
-import { Pin, PinOff, Trash2, X } from 'lucide-react'
+import { Pin, Trash2, X } from 'lucide-react'
 import type { PointerEvent, ReactNode } from 'react'
 import type { Widget } from '../../../shared/types'
 import { trackDrag } from '../drag'
@@ -14,11 +14,11 @@ import {
   useApp
 } from '../store'
 import { Calculator } from './Calculator'
-import { IconButton } from './common'
+import { IconButton, TransparencySlider } from './common'
 import { NoteBoard } from './NoteBoard'
 import { TodoPanel } from './TodoPanel'
 
-const MIN = { note: [300, 220], todo: [230, 200], calc: [250, 380] } as const
+const MIN = { note: [320, 220], todo: [290, 200], calc: [250, 380] } as const
 const EDGE = 12
 const SNAP = 10
 
@@ -34,6 +34,7 @@ const clamp = (value: number, min: number, max: number): number => Math.max(min,
 export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number; viewport: [number, number] }): ReactNode {
   const t = useT()
   const active = useApp((s) => s.mode === 'active')
+  const previewing = useApp((s) => s.previewing)
   const note = useApp((s) => (widget.kind === 'note' ? s.data.notes.find((n) => n.id === widget.refId) : undefined))
   const list = useApp((s) => (widget.kind === 'todo' ? s.data.todoLists.find((l) => l.id === widget.refId) : undefined))
   const [vw, vh] = viewport
@@ -85,7 +86,7 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
       className="panel absolute flex flex-col overflow-hidden"
       data-widget={widget.kind}
       aria-label={title || fallback}
-      style={{ left: x, top: y, width: w, height: h, zIndex: z, opacity: active ? 1 : widget.opacity }}
+      style={{ left: x, top: y, width: w, height: h, zIndex: z, opacity: active && previewing !== widget.id ? 1 : widget.opacity }}
       onPointerDownCapture={() => active && focusWidget(widget.id)}
     >
       {active ? (
@@ -106,25 +107,16 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
               />
             </span>
           )}
-          {widget.pinned && (
-            <input
-              type="range"
-              className="range range-xs w-20 cursor-pointer"
-              min={0.2}
-              max={1}
-              step={0.05}
-              value={widget.opacity}
-              title={t('pinOpacity')}
-              aria-label={t('pinOpacity')}
-              onChange={(e) => updateWidget(widget.id, { opacity: Number(e.target.value) })}
-            />
-          )}
-          <IconButton
-            icon={widget.pinned ? PinOff : Pin}
-            label={t(widget.pinned ? 'unpin' : 'pin')}
-            pressed={widget.pinned}
+          <button
+            type="button"
+            className="icon-btn w-auto! gap-1 px-2 text-sm whitespace-nowrap grid-flow-col!"
+            title={t(widget.pinned ? 'unpin' : 'pin')}
+            aria-pressed={widget.pinned}
             onClick={() => updateWidget(widget.id, { pinned: !widget.pinned })}
-          />
+          >
+            <Pin size="1.1em" fill={widget.pinned ? 'currentColor' : 'none'} />
+            {t('pin')}
+          </button>
           {widget.kind !== 'calc' && (
             <IconButton
               icon={Trash2}
@@ -132,10 +124,23 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
               onClick={() => deleteDocument(widget.kind as 'note' | 'todo', widget.refId, title || fallback)}
             />
           )}
-          <IconButton icon={X} label={t('close')} onClick={() => closeWidget(widget.id)} />
+          <IconButton icon={X} label={t(widget.kind === 'calc' ? 'close' : 'closeNote')} onClick={() => closeWidget(widget.id)} />
         </header>
       ) : (
         <header className="truncate px-3 pt-2 pb-1 font-semibold">{title || fallback}</header>
+      )}
+      {active && widget.pinned && (
+        <label className="flex items-center gap-2 border-b border-base-300 px-3 pb-1.5 text-sm">
+          <span className="whitespace-nowrap">{t('pinOpacity')}</span>
+          <TransparencySlider
+            target={widget.id}
+            label={t('pinOpacity')}
+            opacity={widget.opacity}
+            min={0.2}
+            className="min-w-0 flex-1"
+            onChange={(opacity) => updateWidget(widget.id, { opacity })}
+          />
+        </label>
       )}
       <div className="min-h-0 flex-1">
         {note && <NoteBoard note={note} />}

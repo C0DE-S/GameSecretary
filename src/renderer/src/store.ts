@@ -2,10 +2,12 @@ import { create } from 'zustand'
 import { defaultState } from '../../shared/state'
 import type {
   AppState,
+  Game,
   HotkeyAction,
   ImageRef,
   Mode,
   Note,
+  Notebook,
   NoteElement,
   Settings,
   Shot,
@@ -18,7 +20,7 @@ import type {
 import type { Key } from './i18n'
 
 export type Tool = 'select' | 'text' | 'pen' | 'marker' | 'eraser'
-export type Panel = 'library' | 'settings' | null
+export type Panel = 'notebooks' | 'settings' | null
 
 export interface Toast {
   id: string
@@ -40,6 +42,12 @@ interface AppStore {
   panel: Panel
   shot: Shot | null
   toasts: Toast[]
+  /** The game in front, as far as it is known. */
+  game: Game | null
+  /** A notebook for a game seen for the first time. It is saved once something is put in it. */
+  draftNotebook: Notebook | null
+  /** What an opacity slider is being dragged for: one window, or all of them. */
+  previewing: string
   failedHotkeys: HotkeyAction[]
   tool: Tool
   /** Text and drawing keep separate colors. An empty text color follows the theme. */
@@ -60,6 +68,9 @@ export const useApp = create<AppStore>(() => ({
   panel: null,
   shot: null,
   toasts: [],
+  game: null,
+  draftNotebook: null,
+  previewing: '',
   failedHotkeys: [],
   tool: 'text',
   textColor: '',
@@ -87,6 +98,118 @@ export function toast(key: Key, options: Omit<Toast, 'id' | 'key'> = {}): void {
 
 export function dismissToast(id: string): void {
   set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
+}
+
+// ---- Notebooks ------------------------------------------------------------
+
+type Notebooks = Pick<AppStore, 'data' | 'draftNotebook'>
+
+/** The open notebook, or undefined for the shared one. */
+export function currentNotebook({ data, draftNotebook }: Notebooks): Notebook | undefined {
+  const id = data.currentNotebookId
+  return data.notebooks.find((b) => b.id === id) ?? (draftNotebook?.id === id ? draftNotebook : undefined)
+}
+
+/** Windows of the open notebook and of the shared one. */
+export function shownWidgets(data: AppState): Widget[] {
+  const hidden = new Set(
+    [...data.notes, ...data.todoLists]
+      .filter((d) => d.notebookId && d.notebookId !== data.currentNotebookId)
+      .map((d) => d.id)
+  )
+  return data.widgets.filter((w) => !hidden.has(w.refId))
+}
+
+export function switchNotebook(id: string): void {
+  if (id === get().data.currentNotebookId) return
+  setData({ currentNotebookId: id })
+  const { data } = get()
+  const open = shownWidgets(data).findLast(
+    (w) => w.kind === 'note' && data.notes.some((n) => n.id === w.refId && n.notebookId === id)
+  )
+  set({ currentNoteId: open?.refId ?? '' })
+}
+
+export function createNotebook(name: string, games: string[] = []): void {
+  const notebook = { id: newId(), name, games }
+  setData({ notebooks: [...get().data.notebooks, notebook] })
+  switchNotebook(notebook.id)
+}
+
+export function updateNotebook(id: string, patch: Partial<Notebook>): void {
+  const { draftNotebook, data } = get()
+  if (draftNotebook?.id === id) set({ draftNotebook: { ...draftNotebook, ...patch } })
+  setData({ notebooks: data.notebooks.map((b) => (b.id === id ? { ...b, ...patch } : b)) })
+}
+
+/** Makes the game open this notebook, and no other. */
+export function linkGame(id: string, key: string): void {
+  if (get().draftNotebook?.games.includes(key)) set({ draftNotebook: null })
+  setData({
+    notebooks: get().data.notebooks.map((b) => {
+      const games = b.games.filter((g) => g !== key)
+      return { ...b, games: b.id === id ? [...games, key] : games }
+    })
+  })
+}
+
+export function deleteNotebook(id: string, name: string): void {
+  const before = get().data
+  const gone = (d: { notebookId: string }): boolean => d.notebookId === id
+  const notes = before.notes.filter(gone)
+  const todoLists = before.todoLists.filter(gone)
+  const refs = new Set([...notes, ...todoLists].map((d) => d.id))
+  const widgets = before.widgets.filter((w) => refs.has(w.refId))
+  const notebook = before.notebooks.find((b) => b.id === id)
+  if (!notebook) return
+  switchNotebook('')
+  setData({
+    notebooks: before.notebooks.filter((b) => b.id !== id),
+    notes: before.notes.filter((n) => !gone(n)),
+    todoLists: before.todoLists.filter((l) => !gone(l)),
+    widgets: before.widgets.filter((w) => !refs.has(w.refId))
+  })
+  toast('deleted', {
+    values: { name },
+    action: {
+      key: 'undo',
+      run: () => {
+        const now = get().data
+        setData({
+          notebooks: [...now.notebooks, notebook],
+          notes: [...now.notes, ...notes],
+          todoLists: [...now.todoLists, ...todoLists],
+          widgets: [...now.widgets, ...widgets]
+        })
+        switchNotebook(id)
+      }
+    }
+  })
+}
+
+/** Opens the notebook of the game that came to the front. */
+export function followGame(game: Game): void {
+  const known = get().data.notebooks.find((b) => b.games.includes(game.key))
+  const draft = known ? null : { id: newId(), name: game.name, games: [game.key] }
+  set({ game, draftNotebook: draft })
+  switchNotebook((known ?? draft)!.id)
+}
+
+/** The notebook that new things go into. Saves the draft, since it is about to be used. */
+function notebookForNew(): string {
+  const { data, draftNotebook } = get()
+  if (draftNotebook && draftNotebook.id === data.currentNotebookId) {
+    setData({ notebooks: [...data.notebooks, draftNotebook] })
+    set({ draftNotebook: null })
+  }
+  return data.currentNotebookId
+}
+
+/** Moves a note or list and shows it in its new place. */
+export function moveDocument(id: string, notebookId: string): void {
+  const { notes, todoLists } = get().data
+  const move = <T extends { id: string; notebookId: string }>(d: T): T => (d.id === id ? { ...d, notebookId } : d)
+  setData({ notes: notes.map(move), todoLists: todoLists.map(move) })
 }
 
 // ---- Windows --------------------------------------------------------------
@@ -124,6 +247,8 @@ function freeSpot(w: number, h: number, widgets: Widget[]): [number, number] {
 }
 
 export function openWidget(kind: WidgetKind, refId = ''): void {
+  // An open panel would only cover the window that was asked for.
+  set({ panel: null })
   const { widgets, settings } = get().data
   const existing = widgets.find((w) => w.kind === kind && w.refId === refId)
   if (existing) {
@@ -131,7 +256,7 @@ export function openWidget(kind: WidgetKind, refId = ''): void {
     return
   }
   const [w, h] = WIDGET_SIZE[kind].map((n) => Math.round(n * settings.scale))
-  const [x, y] = freeSpot(w, h, widgets)
+  const [x, y] = freeSpot(w, h, shownWidgets(get().data))
   const widget: Widget = { id: newId(), kind, refId, x, y, w, h, pinned: false, opacity: 0.85 }
   setData({ widgets: [...widgets, widget] })
   if (kind === 'note') set({ currentNoteId: refId })
@@ -163,13 +288,14 @@ export function noteTitle(note: Note): string {
 
 export function createNote(options: { typing: boolean } = { typing: true }): string {
   const id = newId()
+  const notebookId = notebookForNew()
   const elements: NoteElement[] = []
   if (options.typing) {
     const text = newText(12, 10, 1)
     elements.push(text)
     set({ tool: 'text', focusTextId: text.id })
   }
-  setData({ notes: [...get().data.notes, { id, title: '', elements, updatedAt: Date.now() }] })
+  setData({ notes: [...get().data.notes, { id, notebookId, title: '', elements, updatedAt: Date.now() }] })
   openWidget('note', id)
   return id
 }
@@ -265,13 +391,17 @@ export function addImage(image: ImageRef, noteId: string, at?: { x: number; y: n
 
 export function createTodoList(): void {
   const id = newId()
-  setData({ todoLists: [...get().data.todoLists, { id, title: '', items: [], updatedAt: Date.now() }] })
+  const notebookId = notebookForNew()
+  setData({ todoLists: [...get().data.todoLists, { id, notebookId, title: '', items: [], updatedAt: Date.now() }] })
   openWidget('todo', id)
 }
 
 /** The toolbar button: show the most recent list, or start the first one. */
 export function openTodo(): void {
-  const recent = [...get().data.todoLists].sort((a, b) => b.updatedAt - a.updatedAt)[0]
+  const { todoLists, currentNotebookId } = get().data
+  const recent = todoLists
+    .filter((l) => l.notebookId === currentNotebookId)
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0]
   if (recent) openWidget('todo', recent.id)
   else createTodoList()
 }

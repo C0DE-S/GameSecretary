@@ -18,6 +18,7 @@ import {
   type NativeImage
 } from 'electron'
 import trayIcon from '../../build/icon.png?asset'
+import { identifyGame } from '../shared/game'
 import { IMAGE_FILE, normalizeSettings, normalizeState } from '../shared/state'
 import {
   HOTKEY_ACTIONS,
@@ -30,10 +31,10 @@ import {
   type OverlayEvent,
   type Settings
 } from '../shared/types'
-import { createForeground } from './foreground'
+import { createFrontWindow } from './front-window'
 import { Storage } from './storage'
 
-const foreground = createForeground()
+const frontWindow = createFrontWindow()
 const MAX_IMAGE_BYTES = 60 * 1024 * 1024
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -89,7 +90,8 @@ function renderMode(next: Mode): Promise<boolean> {
 }
 
 async function activate(display = targetDisplay()): Promise<void> {
-  foreground.remember(win.getNativeWindowHandle())
+  frontWindow.remember()
+  followGame()
   const rendered = renderMode('active')
   win.setIgnoreMouseEvents(false)
   win.setFocusable(true)
@@ -106,13 +108,42 @@ async function deactivate(): Promise<void> {
   const hasPins = await renderMode('passive')
   if (token !== renderToken) return
   // Hand the keyboard back while this window still has it: only then does Windows allow it.
-  if (wasActive) foreground.restore()
+  if (wasActive) frontWindow.restore()
   win.hide()
   win.setFocusable(false)
   if (!hasPins || !pinsVisible) return
   win.setIgnoreMouseEvents(true, { forward: state.settings.clickablePins })
   raise()
   win.showInactive()
+}
+
+// ---- Following the game ---------------------------------------------------
+
+const GAME_CHECK_MS = 2000
+let gameKey = ''
+
+/** Tells the page when another game comes to the front. Returns true if it did. */
+function followGame(): boolean {
+  if (!state.settings.followGame) return false
+  const front = frontWindow.changed()
+  if (!front) return false
+  const { rect } = front
+  const fullscreen = screen.getAllDisplays().some((display) => {
+    const d = process.platform === 'win32' ? screen.dipToScreenRect(null, display.bounds) : display.bounds
+    return rect.left <= d.x && rect.top <= d.y && rect.right >= d.x + d.width && rect.bottom >= d.y + d.height
+  })
+  const game = identifyGame({ ...front, fullscreen })
+  if (!game || game.key === gameKey) return false
+  gameKey = game.key
+  send({ type: 'game', game })
+  return true
+}
+
+function watchGame(): void {
+  setInterval(() => {
+    // The pinned items of the new game may differ, so show the closed overlay again.
+    if (mode === 'passive' && !capturing && followGame()) void deactivate()
+  }, GAME_CHECK_MS)
 }
 
 const setMode = (next: Mode): Promise<void> => (next === 'active' ? activate() : deactivate())
@@ -156,6 +187,7 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
     const image = await grabScreen(display)
     if (kind === 'instant') {
       send({ type: 'image', image: await storeImage(image) })
+      if (mode === 'passive') void showBriefly()
       return
     }
     shot = { id: randomUUID(), image, preview: image.toJPEG(92) }
@@ -167,6 +199,20 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
   } finally {
     capturing = false
   }
+}
+
+/** Lets the message about the new screenshot appear over the game, without taking the keyboard. */
+async function showBriefly(): Promise<void> {
+  if (win.isVisible()) return
+  const token = renderToken
+  win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds)
+  win.setIgnoreMouseEvents(true)
+  win.setFocusable(false)
+  raise()
+  win.showInactive()
+  await wait(2200)
+  // Skip if the overlay was opened or closed in the meantime.
+  if (token === renderToken && mode === 'passive') void deactivate()
 }
 
 async function storeImage(image: NativeImage): Promise<ImageRef> {
@@ -227,7 +273,7 @@ function updateTray(): void {
   const ja = state.settings.lang === 'ja'
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: ja ? 'オーバーレイを開く' : 'Open overlay', click: () => void activate() },
+      { label: ja ? 'GameSecretaryを開く' : 'Open GameSecretary', click: () => void activate() },
       { type: 'separator' },
       { label: ja ? '終了' : 'Quit', click: () => app.quit() }
     ])
@@ -377,6 +423,7 @@ else {
     screen.on('display-metrics-changed', () => {
       if (win.isVisible()) win.setBounds(screen.getDisplayMatching(win.getBounds()).bounds)
     })
+    watchGame()
     await setMode(process.argv.includes('--hidden') ? 'passive' : 'active')
   })
 }

@@ -6,7 +6,9 @@ import { addImage, noteTitle, toast, useApp } from '../store'
 
 export function CaptureLayer({ shot }: { shot: Shot }): ReactNode {
   const t = useT()
-  const notes = useApp((s) => s.data.notes)
+  const allNotes = useApp((s) => s.data.notes)
+  const notebookId = useApp((s) => s.data.currentNotebookId)
+  const notes = allNotes.filter((n) => !n.notebookId || n.notebookId === notebookId)
   const current = useApp((s) => s.currentNoteId)
   const [target, setTarget] = useState(notes.some((n) => n.id === current) ? current : '')
   const [area, setArea] = useState<CropRect | null>(null)

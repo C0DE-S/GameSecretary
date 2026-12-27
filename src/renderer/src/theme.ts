@@ -1,12 +1,15 @@
 import type { Settings } from '../../shared/types'
 
 /** Every theme the app offers. The names match the themes compiled in styles.css. */
-export const THEMES = [
-  'secretary-dark', 'secretary-light', 'dark', 'light', 'night', 'dim', 'nord', 'dracula', 'business', 'forest',
-  'coffee', 'sunset', 'black', 'abyss', 'halloween', 'synthwave', 'luxury', 'aqua', 'cyberpunk', 'retro', 'caramellatte',
-  'autumn', 'cupcake', 'bumblebee', 'emerald', 'corporate', 'valentine', 'garden', 'lofi', 'pastel', 'fantasy',
-  'wireframe', 'cmyk', 'acid', 'lemonade', 'winter', 'silk'
+export const DARK_THEMES = [
+  'secretary-dark', 'dark', 'night', 'dim', 'dracula', 'business', 'forest', 'coffee', 'sunset', 'black', 'abyss',
+  'halloween', 'synthwave', 'luxury', 'aqua'
 ]
+export const LIGHT_THEMES = [
+  'secretary-light', 'light', 'nord', 'cyberpunk', 'retro', 'caramellatte', 'autumn', 'cupcake', 'bumblebee', 'emerald',
+  'corporate', 'valentine', 'garden', 'lofi', 'pastel', 'fantasy', 'wireframe', 'cmyk', 'acid', 'lemonade', 'winter', 'silk'
+]
+export const THEMES = [...DARK_THEMES, ...LIGHT_THEMES]
 
 const FONTS: Record<Settings['font'], string> = {
   sans: '"Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif',

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { defaultState } from '../src/shared/state'
 import type { AppState } from '../src/shared/types'
 import { launchApp, newDataDir, pressHotkey, setMode, windowState } from './helpers'
 
@@ -13,7 +14,9 @@ async function launch(): Promise<void> {
 }
 
 const dataFile = (): string => join(dir, 'data', 'data.json')
-const saved = (): AppState => JSON.parse(readFileSync(dataFile(), 'utf8')) as AppState
+/** What is on disk. Nothing is, until the first change has been saved. */
+const saved = (): AppState =>
+  existsSync(dataFile()) ? (JSON.parse(readFileSync(dataFile(), 'utf8')) as AppState) : defaultState('ja')
 const button = (name: string | RegExp) => page.getByRole('button', { name })
 const drag = async (from: [number, number], to: [number, number], steps = 12): Promise<void> => {
   await page.mouse.move(...from)
@@ -33,7 +36,7 @@ test.afterEach(async () => {
 })
 
 test('types Japanese through an input method', async () => {
-  await button(/^(新しいメモ|New note)/).click()
+  await button(/^(メモ|Note)$/).click()
   const text = page.locator('textarea.note-text')
   await expect(text).toBeFocused()
   const cdp = await page.context().newCDPSession(page)
@@ -45,13 +48,13 @@ test('types Japanese through an input method', async () => {
   await cdp.send('Input.imeSetComposition', { text: 'じゃくてん', selectionStart: 5, selectionEnd: 5 })
   await cdp.send('Input.insertText', { text: '弱点は炎' })
   await expect(text).toHaveValue('ボス\n弱点は炎')
-  await expect.poll(() => existsSync(dataFile()) && JSON.stringify(saved().notes)).toContain('弱点は炎')
+  await expect.poll(() => JSON.stringify(saved().notes)).toContain('弱点は炎')
 })
 
 test('keeps a pinned note on screen during play, and only that', async () => {
-  await button(/^(新しいメモ|New note)/).click()
+  await button(/^(メモ|Note)$/).click()
   await page.keyboard.insertText('見ながら遊ぶメモ')
-  await page.locator('[data-widget=note]').getByRole('button', { name: /^(ピン留め|Pin)/ }).click()
+  await page.locator('[data-widget=note]').getByRole('button', { name: /^(ゲーム中も表示|Show in game)$/ }).click()
   await button(/^(電卓|Calculator)$/).click()
 
   await setMode(page, 'passive')
@@ -61,14 +64,14 @@ test('keeps a pinned note on screen during play, and only that', async () => {
   await expect(page.getByRole('toolbar')).toHaveCount(0)
 
   await setMode(page, 'active')
-  await page.locator('[data-widget=note]').getByRole('button', { name: /^(ピン留めを外す|Unpin)$/ }).click()
+  await page.locator('[data-widget=note]').getByRole('button', { name: /^(ゲーム中も表示|Show in game)$/ }).click()
   await setMode(page, 'passive')
   // With nothing to show, the window must be gone so that it costs the game nothing.
   await expect.poll(async () => (await windowState(app)).visible).toBe(false)
 })
 
 test('clips the screen into a note, draws on it, and undoes', async () => {
-  await button(/^(画面を切り取って|Clip the screen)/).click()
+  await button(/^(スクショ|Capture)$/).click()
   const layer = page.locator('[data-capture]')
   await expect(layer).toBeVisible()
   await expect.poll(() => layer.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100)
@@ -116,8 +119,10 @@ test('hotkeys open, close and take a screenshot while the overlay is closed', as
   await expect.poll(async () => (await windowState(app)).visible).toBe(false)
   pressHotkey('d')
   await expect.poll(() => readdirSync(join(dir, 'data', 'images')).length).toBe(1)
-  // Taking it must not bring anything up over the game.
-  expect((await windowState(app)).visible).toBe(false)
+  // It says so on the screen for a moment, never taking the keyboard, and is gone again.
+  await expect(page.getByRole('status')).toContainText(/貼り付けました|Added to/)
+  expect((await windowState(app)).focusable).toBe(false)
+  await expect.poll(async () => (await windowState(app)).visible).toBe(false)
 
   pressHotkey('g')
   await expect(page.locator('[data-mode=active]')).toBeVisible()
@@ -143,7 +148,7 @@ test('to-do list: add, tick, reorder, clear, undo', async () => {
   await drag([grip.x + 8, grip.y + 8], [grip.x + 8, first.y + 2])
   expect(await texts()).toEqual(['洞窟へ行く', '木を集める', '剣を作る'])
   await page.getByRole('checkbox', { name: '木を集める' }).check()
-  await button(/^(完了した項目を消す|Clear completed)$/).click()
+  await button(/^(完了したものを消す|Clear completed)$/).click()
   expect(await texts()).toEqual(['洞窟へ行く', '剣を作る'])
   await button(/^(元に戻す|Undo)$/).click()
   expect(await texts()).toEqual(['洞窟へ行く', '木を集める', '剣を作る'])
@@ -166,12 +171,12 @@ test('changes theme, colors and hotkeys, and remembers them', async () => {
   await button(/^(設定|Settings)$/).click()
   await button('nord').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'nord')
-  await page.getByLabel(/^(アクセント|Accent)$/).fill('#ff8800')
+  await page.getByLabel(/^(ボタンなどの色|Buttons)$/).fill('#ff8800')
   const primary = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-primary'))
   expect(await primary()).toBe('#ff8800')
 
-  await page.getByRole('tab', { name: /^(ホットキー|Hotkeys)$/ }).click()
-  await button(/^(開く・閉じる|Open or close)/).click()
+  await page.getByRole('tab', { name: /^(ショートカットキー|Shortcuts)$/ }).click()
+  await button(/^(GameSecretaryを開く・閉じる|Open or close)/).click()
   await page.keyboard.press('Control+Alt+J')
   await expect(button(/Ctrl \+ Alt \+ J/)).toBeVisible()
   await expect.poll(() => app.evaluate(({ globalShortcut }) => ['Control+Alt+J', 'Control+Alt+G'].map((k) => globalShortcut.isRegistered(k)))).toEqual([true, false])
@@ -184,7 +189,7 @@ test('changes theme, colors and hotkeys, and remembers them', async () => {
 })
 
 test('a deleted note can be brought back', async () => {
-  await button(/^(新しいメモ|New note)/).click()
+  await button(/^(メモ|Note)$/).click()
   await page.keyboard.insertText('大事なメモ')
   await page.locator('[data-widget=note]').getByRole('button', { name: /^(削除|Delete)$/ }).click()
   await expect(page.locator('[data-widget=note]')).toHaveCount(0)
@@ -193,10 +198,102 @@ test('a deleted note can be brought back', async () => {
 })
 
 test('keeps unsaved typing when quitting at once', async () => {
-  await button(/^(新しいメモ|New note)/).click()
+  await button(/^(メモ|Note)$/).click()
   await page.keyboard.insertText('終了直前')
   await page.evaluate(() => window.gs.quit())
   await app.waitForEvent('close')
   expect(JSON.stringify(saved().notes)).toContain('終了直前')
   await launch()
+})
+
+const playing = (key: string, name: string) =>
+  app.evaluate(
+    ({ BrowserWindow }, game) => BrowserWindow.getAllWindows()[0].webContents.send('event', { type: 'game', game }),
+    { key, name }
+  )
+const notebookButton = (name: string) => page.getByRole('button', { name: new RegExp(`^(ノート|Notebook): ${name}$`) })
+
+test('each game gets its own notebook, and shared notes stay visible', async () => {
+  await button(/^(メモ|Note)$/).click()
+  await page.keyboard.insertText('全部のゲームで見るメモ')
+
+  // Only looking at a new game leaves nothing behind.
+  await playing('store:a', '勇者の冒険')
+  await expect(notebookButton('勇者の冒険')).toBeVisible()
+  await playing('store:b', 'レース王')
+  await expect(notebookButton('レース王')).toBeVisible()
+  await expect(page.locator('[data-widget]')).toHaveCount(1)
+  await button(/^ToDo$|^To-do$/).click()
+  await page.keyboard.type('tune')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-widget]')).toHaveCount(2)
+
+  await playing('store:a', '勇者の冒険')
+  await expect(page.locator('[data-widget=todo]')).toHaveCount(0)
+  await button(/^(メモ|Note)$/).click()
+  await page.keyboard.insertText('ボスは炎に弱い')
+  await expect(page.locator('[data-widget=note]')).toHaveCount(2)
+
+  await playing('store:b', 'レース王')
+  await expect(page.locator('[data-widget=todo]')).toHaveCount(1)
+  await expect(page.locator('[data-widget=note]')).toHaveCount(1)
+  await expect.poll(() => saved().notebooks.map((b) => [b.name, b.games])).toEqual([
+    ['レース王', ['store:b']],
+    ['勇者の冒険', ['store:a']]
+  ])
+
+  // Searching looks in every notebook and opens the right one.
+  await notebookButton('レース王').click()
+  await page.getByPlaceholder(/^(検索|Search)$/).fill('ボス')
+  await page.locator('[data-document]').getByRole('button', { name: /^ボスは炎に弱い/ }).click()
+  await expect(notebookButton('勇者の冒険')).toBeVisible()
+
+  // Move the note to the shared notebook, then delete the now empty one.
+  await notebookButton('勇者の冒険').click()
+  await page.getByLabel(/^(移動先のノート|Move to notebook): ボス/).selectOption('')
+  await expect(page.locator('[data-document]')).toHaveCount(0)
+  await button(/^(ノートを削除|Delete notebook)$/).click()
+  await expect(notebookButton('(共通|Shared)')).toBeVisible()
+  await expect(page.locator('[data-document]')).toHaveCount(2)
+})
+
+test('deleting a notebook asks first and can be undone', async () => {
+  await notebookButton('(共通|Shared)').click()
+  await button(/^(新しいノート|New notebook)$/).click()
+  await page.keyboard.insertText('建築の計画')
+  await button(/^(メモ|Note)$/).click()
+  await page.keyboard.insertText('橋を直す')
+  await notebookButton('建築の計画').click()
+  await button(/^(ノートを削除|Delete notebook)$/).click()
+  await expect(page.getByRole('alertdialog')).toContainText('建築の計画')
+  await page.getByRole('alertdialog').getByRole('button', { name: /^(削除|Delete)$/ }).click()
+  await expect.poll(() => saved().notes.length).toBe(0)
+  await button(/^(元に戻す|Undo)$/).click()
+  await expect(notebookButton('建築の計画')).toBeVisible()
+  await expect(page.locator('textarea.note-text')).toHaveValue('橋を直す')
+})
+
+test('the transparency sliders show the real result while they move', async () => {
+  await button(/^(メモ|Note)$/).click()
+  await page.keyboard.insertText('透ける')
+  const note = page.locator('[data-widget=note]')
+  await note.getByRole('button', { name: /^(ゲーム中も表示|Show in game)$/ }).click()
+  const slider = note.getByRole('slider')
+  const box = (await slider.boundingBox())!
+  const look = () =>
+    page.evaluate(() => [
+      getComputedStyle(document.querySelector('[data-widget=note]')!).opacity,
+      getComputedStyle(document.querySelector('[data-backdrop]')!).backgroundColor
+    ])
+  const before = await look()
+  await page.mouse.move(box.x + 20, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 })
+  const during = await look()
+  expect(Number(during[0])).toBeCloseTo(0.6, 1)
+  expect(during[1]).toBe('rgba(0, 0, 0, 0)')
+  await page.mouse.up()
+  expect(await look()).toEqual(before)
+  await setMode(page, 'passive')
+  expect(await note.evaluate((el) => getComputedStyle(el).opacity)).toBe(during[0])
 })
