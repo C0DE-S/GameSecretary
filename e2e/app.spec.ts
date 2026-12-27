@@ -301,7 +301,7 @@ test('the transparency sliders show the real result while they move', async () =
 test('the menu moves to any side by dragging, and stays there', async () => {
   const menu = page.locator('[data-dock]')
   const drag = async (x: number, y: number): Promise<void> => {
-    const grip = (await menu.locator('[data-grip]').boundingBox())!
+    const grip = (await menu.locator('[data-dock-grip]').boundingBox())!
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
     await page.mouse.down()
     await page.mouse.move(x, y, { steps: 5 })

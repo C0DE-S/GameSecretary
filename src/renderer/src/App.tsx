@@ -179,7 +179,7 @@ function Dock(): ReactNode {
       <span
         className={`grid cursor-move place-items-center text-base-content/50 ${upright ? 'h-4' : 'h-12 w-4'}`}
         title={t('dockMove')}
-        data-grip
+        data-dock-grip
         onPointerDown={moveDock}
       >
         <GripVertical size="1.1em" className={upright ? 'rotate-90' : ''} />

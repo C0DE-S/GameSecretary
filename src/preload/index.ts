@@ -1,6 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { GsApi, OverlayEvent } from '../shared/types'
 
+/** The main process reads only PNG and JPEG, so WebP and others are converted here. */
+async function toPng(data: ArrayBuffer): Promise<ArrayBuffer> {
+  const start = new Uint8Array(data, 0, Math.min(4, data.byteLength))
+  if ((start[0] === 0x89 && start[1] === 0x50) || (start[0] === 0xff && start[1] === 0xd8)) return data
+  const image = await createImageBitmap(new Blob([data]))
+  const canvas = new OffscreenCanvas(image.width, image.height)
+  canvas.getContext('2d')!.drawImage(image, 0, 0)
+  return (await canvas.convertToBlob()).arrayBuffer()
+}
+
 const api: GsApi = {
   bootstrap: () => ipcRenderer.invoke('bootstrap'),
   save: (state) => ipcRenderer.invoke('save', state),
@@ -13,7 +23,7 @@ const api: GsApi = {
   capture: () => ipcRenderer.send('capture'),
   cropShot: (id, rect) => ipcRenderer.invoke('cropShot', id, rect),
   discardShot: () => ipcRenderer.send('discardShot'),
-  saveImage: (data) => ipcRenderer.invoke('saveImage', data),
+  saveImage: async (data) => ipcRenderer.invoke('saveImage', await toPng(data).catch(() => data)),
   openDataFolder: () => ipcRenderer.send('openDataFolder'),
   quit: () => ipcRenderer.send('quit'),
   onEvent: (listener) => {

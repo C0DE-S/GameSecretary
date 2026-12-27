@@ -7,6 +7,7 @@ import {
   Tray,
   app,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -25,6 +26,7 @@ import {
   HOTKEY_ACTIONS,
   type AppState,
   type CropRect,
+  type Game,
   type HotkeyAction,
   type ImageRef,
   type Lang,
@@ -56,6 +58,8 @@ let pinsVisible = true
 let shot: { id: string; image: NativeImage; preview: Buffer } | undefined
 let capturing = false
 let quitting = false
+/** Whether another window still has to get the keyboard back. */
+let keyboardOwed = false
 
 const send = (event: OverlayEvent): void => win.webContents.send('event', event)
 
@@ -118,6 +122,7 @@ function renderMode(next: Mode): Promise<boolean> {
 
 async function activate(area = mode === 'active' ? win.getBounds() : overlayArea(targetDisplay())): Promise<void> {
   frontWindow.remember()
+  keyboardOwed = true
   followGame()
   const rendered = renderMode('active')
   win.setIgnoreMouseEvents(false)
@@ -131,12 +136,13 @@ async function activate(area = mode === 'active' ? win.getBounds() : overlayArea
 
 /** `giveBack` returns the keyboard to the window that had it before. */
 async function deactivate(giveBack = true): Promise<void> {
-  const wasActive = mode === 'active'
+  if (!giveBack) keyboardOwed = false
   const token = renderToken + 1
   const hasPins = await renderMode('passive')
   if (token !== renderToken) return
   // Hand the keyboard back while this window still has it: only then does Windows allow it.
-  if (wasActive && giveBack) frontWindow.restore()
+  if (keyboardOwed) frontWindow.restore()
+  keyboardOwed = false
   win.hide()
   win.setFocusable(false)
   if (!hasPins || !pinsVisible) return
@@ -165,7 +171,7 @@ function fitArea(): void {
 // ---- Following the game ---------------------------------------------------
 
 const GAME_CHECK_MS = 1000
-let gameKey = ''
+let game: Game | undefined
 
 /** Tells the page when another game comes to the front. Returns true if it did. */
 function followGame(): boolean {
@@ -177,9 +183,9 @@ function followGame(): boolean {
     const d = process.platform === 'win32' ? screen.dipToScreenRect(null, display.bounds) : display.bounds
     return rect.left <= d.x && rect.top <= d.y && rect.right >= d.x + d.width && rect.bottom >= d.y + d.height
   })
-  const game = identifyGame({ ...front, fullscreen })
-  if (!game || game.key === gameKey) return false
-  gameKey = game.key
+  const next = identifyGame({ ...front, fullscreen })
+  if (!next || next.key === game?.key) return false
+  game = next
   send({ type: 'game', game })
   return true
 }
@@ -352,7 +358,18 @@ function applySettings(settings: Settings): void {
 function registerIpc(): void {
   const lang = (): Lang => state.settings.lang
 
-  ipcMain.handle('bootstrap', () => ({ state, failedHotkeys, version: app.getVersion(), recovered }))
+  let started = false
+  ipcMain.handle('bootstrap', () => {
+    // After a crash the new page knows nothing yet, so bring it to where the old one was.
+    if (started) {
+      setImmediate(() => {
+        if (game) send({ type: 'game', game })
+        void setMode(mode)
+      })
+    }
+    started = true
+    return { state, failedHotkeys, version: app.getVersion(), recovered }
+  })
   ipcMain.handle('save', (_e, next: unknown) => {
     state = normalizeState(next, lang())
     try {
@@ -465,8 +482,17 @@ else {
   void app.whenReady().then(async () => {
     app.setAppUserModelId('io.github.c0de-s.gamesecretary')
     Menu.setApplicationMenu(null)
-    storage = new Storage(join(app.getPath('userData'), 'data'))
-    const loaded = storage.load(app.getLocale().startsWith('ja') ? 'ja' : 'en')
+    const lang = app.getLocale().startsWith('ja') ? 'ja' : 'en'
+    const dataDir = join(app.getPath('userData'), 'data')
+    try {
+      storage = new Storage(dataDir)
+    } catch (error) {
+      const text = lang === 'ja' ? 'データの保存場所を作れないため、起動できません。' : 'The folder for your data cannot be created.'
+      dialog.showErrorBox('GameSecretary', `${text}\n\n${dataDir}\n${String(error)}`)
+      app.exit(1)
+      return
+    }
+    const loaded = storage.load(lang)
     state = loaded.state
     recovered = loaded.recovered
     if (!recovered) void storage.removeUnusedImages(state).catch(console.error)

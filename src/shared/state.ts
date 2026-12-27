@@ -120,7 +120,7 @@ function normalizeElement(value: unknown): NoteElement | null {
   const y = num(e.y, 0)
   if (e.type === 'image') {
     if (!IMAGE_FILE.test(str(e.file))) return null
-    return { id, type: 'image', file: str(e.file), x, y, w: num(e.w, 300, 8), h: num(e.h, 200, 8) }
+    return { id, type: 'image', file: str(e.file), x, y, w: num(e.w, 300, 1), h: num(e.h, 200, 1) }
   }
   if (e.type === 'text') {
     return { id, type: 'text', text: str(e.text), x, y, w: num(e.w, 0, 0), size: num(e.size, 15, 8, 96), color: color(e.color) }

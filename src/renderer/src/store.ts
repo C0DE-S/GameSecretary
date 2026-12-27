@@ -121,6 +121,12 @@ export function shownWidgets(data: AppState): Widget[] {
   return data.widgets.filter((w) => !hidden.has(w.refId))
 }
 
+/** The note that a screenshot goes to, or empty when it would end up out of sight. */
+export function screenshotNote({ data, currentNoteId }: Pick<AppStore, 'data' | 'currentNoteId'>): string {
+  const note = data.notes.find((n) => n.id === currentNoteId)
+  return note && (!note.notebookId || note.notebookId === data.currentNotebookId) ? note.id : ''
+}
+
 export function switchNotebook(id: string): void {
   if (id === get().data.currentNotebookId) return
   setData({ currentNotebookId: id })
@@ -388,7 +394,7 @@ export function addImage(image: ImageRef, noteId: string, at?: { x: number; y: n
       x: at?.x ?? 12,
       y: at?.y ?? Math.round(contentBottom(kept) + 12),
       w: width,
-      h: Math.round((image.height / image.width) * width)
+      h: Math.max(1, Math.round((image.height / image.width) * width))
     }
     return [...kept, element]
   })
@@ -443,9 +449,12 @@ export function deleteDocument(kind: 'note' | 'todo', id: string, name: string):
       key: 'undo',
       run: () => {
         const now = get().data
+        // Its notebook may be gone by now.
+        const back = <T extends { notebookId: string }>(d: T): T =>
+          now.notebooks.some((b) => b.id === d.notebookId) ? d : { ...d, notebookId: '' }
         setData({
-          notes: kind === 'note' && note ? [...now.notes, note] : now.notes,
-          todoLists: kind === 'todo' && list ? [...now.todoLists, list] : now.todoLists,
+          notes: kind === 'note' && note ? [...now.notes, back(note)] : now.notes,
+          todoLists: kind === 'todo' && list ? [...now.todoLists, back(list)] : now.todoLists,
           widgets: [...now.widgets, ...open]
         })
       }

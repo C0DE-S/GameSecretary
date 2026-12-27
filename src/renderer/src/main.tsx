@@ -6,11 +6,13 @@ import {
   followGame,
   noteTitle,
   saveNow,
+  screenshotNote,
   shownWidgets,
   startSaving,
   toast,
   useApp
 } from './store'
+import { endDrags } from './drag'
 import './styles.css'
 import { translate } from './i18n'
 import { applyTheme } from './theme'
@@ -28,6 +30,7 @@ async function start(): Promise<void> {
             ;(document.activeElement as HTMLElement | null)?.blur()
             set({ mode: 'passive', pinsVisible: event.pinsVisible, panel: null, shot: null, toasts: [], previewing: '' })
             window.gs.discardShot()
+            endDrags()
             void saveNow()
           } else set({ mode: 'active' })
           // Two frames: one to draw, one to be sure it reached the screen.
@@ -39,7 +42,7 @@ async function start(): Promise<void> {
           set({ shot: event.shot, panel: null })
           break
         case 'image': {
-          const id = addImage(event.image, get().currentNoteId)
+          const id = addImage(event.image, screenshotNote(get()))
           const note = get().data.notes.find((n) => n.id === id)!
           const name = noteTitle(note) || translate(get().data.settings.lang, 'untitledNote')
           toast('imageAdded', { values: { name } })

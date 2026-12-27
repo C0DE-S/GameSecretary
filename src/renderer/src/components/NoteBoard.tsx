@@ -24,7 +24,7 @@ import {
   type ReactNode
 } from 'react'
 import type { ImageElement, Note, NoteElement, Point, StrokeElement, TextElement } from '../../../shared/types'
-import { trackDrag } from '../drag'
+import { trackDrag, trackPointer } from '../drag'
 import { useT, type Key } from '../i18n'
 import {
   PEN_SIZES,
@@ -317,25 +317,19 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
       points: [point(e)]
     }
     setDraft(stroke)
-    const { pointerId } = e
-    const move = (ev: globalThis.PointerEvent): void => {
-      if (ev.pointerId !== pointerId) return
-      const events = ev.getCoalescedEvents()
-      stroke = { ...stroke, points: [...stroke.points, ...(events.length ? events : [ev]).map(point)] }
-      setDraft(stroke)
-    }
-    const end = (ev: globalThis.PointerEvent): void => {
-      if (ev.pointerId !== pointerId) return
-      removeEventListener('pointermove', move)
-      removeEventListener('pointerup', end)
-      removeEventListener('pointercancel', end)
-      setDraft(null)
-      checkpoint(note.id)
-      setElements(note.id, (els) => [...els, stroke])
-    }
-    addEventListener('pointermove', move)
-    addEventListener('pointerup', end)
-    addEventListener('pointercancel', end)
+    trackPointer(
+      e,
+      (ev) => {
+        const events = ev.getCoalescedEvents()
+        stroke = { ...stroke, points: [...stroke.points, ...(events.length ? events : [ev]).map(point)] }
+        setDraft(stroke)
+      },
+      () => {
+        setDraft(null)
+        checkpoint(note.id)
+        setElements(note.id, (els) => [...els, stroke])
+      }
+    )
   }
 
   const erase = (e: PointerEvent): void => {
@@ -414,9 +408,18 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
   }
 
   const onPaste = (e: ClipboardEvent): void => {
-    if (!active || !e.clipboardData.files.length) return
-    e.preventDefault()
-    void addFiles([...e.clipboardData.files])
+    if (!active) return
+    const text = e.clipboardData.getData('text/plain').trim()
+    if (text) {
+      // Spreadsheets offer a picture of the cells as well, but the text is what is wanted.
+      if ((e.target as Element).closest('textarea, input')) return
+      e.preventDefault()
+      checkpoint(note.id)
+      setElements(note.id, (els) => [...els, { ...newText(12, Math.round(contentBottom(els) + 10)), text }])
+    } else if (e.clipboardData.files.length) {
+      e.preventDefault()
+      void addFiles([...e.clipboardData.files])
+    }
   }
 
   const onDrop = (e: DragEvent): void => {
