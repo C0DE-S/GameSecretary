@@ -7,7 +7,7 @@ import {
   closeWidget,
   deleteDocument,
   focusWidget,
-  noteTitle,
+  noteName,
   updateNote,
   updateTodoList,
   updateWidget,
@@ -87,7 +87,7 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
 
   const title = note?.title ?? list?.title ?? ''
   const fallback = note
-    ? noteTitle(note) || t('untitledNote')
+    ? noteName(note)
     : widget.kind === 'todo'
       ? t('untitledTodo')
       : t(widget.kind as 'calc' | 'timer' | 'counter' | 'web')

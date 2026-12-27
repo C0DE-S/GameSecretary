@@ -2,7 +2,7 @@ import { useEffect, useState, type PointerEvent, type ReactNode } from 'react'
 import type { CropRect, Shot } from '../../../shared/types'
 import { trackDrag } from '../drag'
 import { useT } from '../i18n'
-import { addImage, noteTitle, screenshotNote, toast, useApp } from '../store'
+import { addImage, noteName, screenshotNote, toast, useApp } from '../store'
 
 export function CaptureLayer({ shot }: { shot: Shot }): ReactNode {
   const t = useT()
@@ -23,7 +23,7 @@ export function CaptureLayer({ shot }: { shot: Shot }): ReactNode {
     // The usual next step is to write on the picture.
     useApp.setState({ tool: 'pen' })
     const note = useApp.getState().data.notes.find((n) => n.id === id)!
-    toast('imageAdded', { values: { name: noteTitle(note) || t('untitledNote') } })
+    toast('imageAdded', { values: { name: noteName(note) } })
   }
 
   useEffect(() => {
@@ -92,7 +92,7 @@ export function CaptureLayer({ shot }: { shot: Shot }): ReactNode {
             <option value="">{t('newNote')}</option>
             {notes.toSorted((a, b) => b.updatedAt - a.updatedAt).map((n) => (
               <option key={n.id} value={n.id}>
-                {noteTitle(n) || t('untitledNote')}
+                {noteName(n)}
               </option>
             ))}
           </select>

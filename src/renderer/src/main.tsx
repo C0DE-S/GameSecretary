@@ -6,7 +6,7 @@ import {
   createNote,
   followClock,
   followGame,
-  noteTitle,
+  noteName,
   ring,
   saveNow,
   screenshotNote,
@@ -20,7 +20,6 @@ import {
 } from './store'
 import { endDrags } from './drag'
 import './styles.css'
-import { translate } from './i18n'
 import { applyTheme } from './theme'
 
 const { getState: get, setState: set } = useApp
@@ -51,7 +50,7 @@ async function start(): Promise<void> {
         case 'image': {
           const id = addImage(event.image, screenshotNote(get()))
           const note = get().data.notes.find((n) => n.id === id)!
-          const name = noteTitle(note) || translate(get().data.settings.lang, 'untitledNote')
+          const name = noteName(note)
           toast('imageAdded', { values: { name } })
           break
         }

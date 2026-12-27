@@ -355,6 +355,10 @@ export function noteTitle(note: Note): string {
   return text?.type === 'text' ? text.text.trim().split('\n')[0].slice(0, 40) : ''
 }
 
+/** What to call a note, also when it has no words of its own. */
+export const noteName = (note: Note): string =>
+  noteTitle(note) || say(note.elements.some((e) => e.type === 'image') ? 'pictureNote' : 'untitledNote')
+
 export function createNote(options: { typing: boolean } = { typing: true }): string {
   const id = newId()
   const notebookId = notebookForNew()

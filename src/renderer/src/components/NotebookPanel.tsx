@@ -14,7 +14,7 @@ import {
   emptyTrash,
   linkGame,
   moveDocument,
-  noteTitle,
+  noteName,
   openWidget,
   restoreDocument,
   switchNotebook,
@@ -46,7 +46,8 @@ export function NotebookPanel(): ReactNode {
       kind: 'note' as const,
       id: n.id,
       notebookId: n.notebookId,
-      name: noteTitle(n) || t('untitledNote'),
+      name: noteName(n),
+      progress: '',
       text: n.elements.map((e) => (e.type === 'text' ? e.text : '')).join('\n'),
       updatedAt: n.updatedAt
     })),
@@ -55,6 +56,7 @@ export function NotebookPanel(): ReactNode {
       id: l.id,
       notebookId: l.notebookId,
       name: l.title.trim() || t('untitledTodo'),
+      progress: l.items.length ? `${l.items.filter((i) => i.done).length}/${l.items.length}` : '',
       text: l.items.map((i) => i.text).join('\n'),
       updatedAt: l.updatedAt
     }))
@@ -149,6 +151,7 @@ export function NotebookPanel(): ReactNode {
                     >
                       <Icon size="1.1em" className="flex-none opacity-70" />
                       <span className="min-w-0 flex-1 truncate">{d.name}</span>
+                      {d.progress && <span className="flex-none text-sm tabular-nums">{d.progress}</span>}
                       <span className="flex-none text-sm text-base-content/70 tabular-nums">
                         {words.length ? nameOf(notebooks.find((b) => b.id === d.notebookId)) : date.format(d.updatedAt)}
                       </span>
@@ -272,7 +275,7 @@ function Trash(): ReactNode {
         {trash.toReversed().map(({ document, deletedAt, notebook }) => {
           const { id } = documentOf(document)
           const name =
-            document.kind === 'note' ? noteTitle(document.note) || t('untitledNote')
+            document.kind === 'note' ? noteName(document.note)
             : document.kind === 'todo' ? document.list.title.trim() || t('untitledTodo')
             : counterName(document.counter)
           const Icon = { note: StickyNote, todo: ListTodo, counter: Tally5 }[document.kind]
