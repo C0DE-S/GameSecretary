@@ -294,6 +294,12 @@ test('windows stick to each other', async () => {
   await button('電卓').click()
   await button('タイマー').click()
   const box = async (kind: string) => (await page.locator(`[data-widget=${kind}]`).boundingBox())!
+  // Make room at the side, for small screens.
+  const start = await box('calc')
+  await page.mouse.move(start.x + 30, start.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(60, start.y + 12, { steps: 4 })
+  await page.mouse.up()
   const [calc, timer] = [await box('calc'), await box('timer')]
   await page.mouse.move(timer.x + 30, timer.y + 12)
   await page.mouse.down()
