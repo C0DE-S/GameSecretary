@@ -4,16 +4,19 @@ import {
   Camera,
   ChevronsUpDown,
   Gamepad2,
+  GripVertical,
   ListTodo,
   Settings,
   StickyNote,
   type LucideIcon
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type PointerEvent, type ReactNode } from 'react'
 import { CaptureLayer } from './components/CaptureLayer'
 import { NotebookPanel } from './components/NotebookPanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import { WidgetFrame } from './components/WidgetFrame'
+import { SIDES, type Side } from '../../shared/types'
+import { trackDrag } from './drag'
 import { hotkeyLabel } from './hotkeys'
 import { useT } from './i18n'
 import {
@@ -27,6 +30,14 @@ import {
   useApp,
   type Panel
 } from './store'
+
+/** The menu at the edge, and what belongs to it further inside. */
+const DOCK_LAYOUT: Record<Side, string> = {
+  bottom: 'inset-x-0 bottom-0 flex-col',
+  top: 'inset-x-0 top-0 flex-col-reverse',
+  left: 'inset-y-0 left-0 flex-row-reverse',
+  right: 'inset-y-0 right-0 flex-row'
+}
 
 function useViewport(): [number, number] {
   const [size, setSize] = useState<[number, number]>([innerWidth, innerHeight])
@@ -88,7 +99,7 @@ export function App(): ReactNode {
   }, [active])
 
   const shown = active ? widgets : pinsVisible ? widgets.filter((w) => w.pinned) : []
-  const atTop = settings.dock === 'top'
+  const upright = settings.dock === 'left' || settings.dock === 'right'
 
   return (
     <div className="relative h-full" data-mode={active ? 'active' : 'passive'}>
@@ -101,20 +112,21 @@ export function App(): ReactNode {
         ))}
       {active && (
         <div
-          className={`pointer-events-none absolute inset-x-0 flex items-center gap-3 p-4 *:pointer-events-auto ${
-            atTop ? 'top-0 flex-col-reverse justify-end' : 'bottom-0 flex-col justify-end'
-          }`}
+          className={`pointer-events-none absolute flex items-center justify-end gap-3 p-4 *:pointer-events-auto ${DOCK_LAYOUT[settings.dock]}`}
           style={{ zIndex: 4000 }}
         >
-          <Toasts />
+          {!upright && <Toasts />}
           {!settings.welcomed && <Welcome />}
           {panel === 'notebooks' && <NotebookPanel />}
           {panel === 'settings' && <SettingsPanel />}
           <Dock />
         </div>
       )}
-      {!active && (
-        <div className="absolute inset-x-0 top-4 flex justify-center">
+      {(!active || upright) && (
+        <div
+          className={`pointer-events-none absolute inset-x-0 flex justify-center *:pointer-events-auto ${active ? 'bottom-4' : 'top-4'}`}
+          style={{ zIndex: 4000 }}
+        >
           <Toasts />
         </div>
       )}
@@ -138,9 +150,24 @@ function DockButton({ icon: Icon, text, label, pressed, onClick }: {
   )
 }
 
+/** Follows the pointer to the nearest side of the screen. */
+function moveDock(e: PointerEvent): void {
+  if (e.button !== 0) return
+  e.preventDefault()
+  trackDrag(e, (_dx, _dy, { clientX, clientY }) => {
+    const x = clientX / innerWidth
+    const y = clientY / innerHeight
+    const distance: Record<Side, number> = { bottom: 1 - y, top: y, left: x, right: 1 - x }
+    const nearest = SIDES.reduce((a, b) => (distance[b] < distance[a] ? b : a))
+    if (nearest !== useApp.getState().data.settings.dock) updateSettings({ dock: nearest })
+  })
+}
+
 function Dock(): ReactNode {
   const t = useT()
   const panel = useApp((s) => s.panel)
+  const side = useApp((s) => s.data.settings.dock)
+  const upright = side === 'left' || side === 'right'
   const hotkeys = useApp((s) => s.data.settings.hotkeys)
   const notebook = useApp(currentNotebook)
   const playing = useApp((s) => s.game !== null)
@@ -148,23 +175,31 @@ function Dock(): ReactNode {
   const withKey = (label: string, key: string): string => (key ? `${label} (${hotkeyLabel(key)})` : label)
   const name = notebook ? notebook.name.trim() || t('untitledNotebook') : t('shared')
   return (
-    <nav className="panel flex items-center gap-1 p-1.5">
+    <nav className={`panel flex gap-1 p-1.5 ${upright ? 'max-h-full w-24 flex-col overflow-y-auto' : 'items-center'}`} data-dock={side}>
+      <span
+        className={`grid cursor-move place-items-center text-base-content/50 ${upright ? 'h-4' : 'h-12 w-4'}`}
+        title={t('dockMove')}
+        data-grip
+        onPointerDown={moveDock}
+      >
+        <GripVertical size="1.1em" className={upright ? 'rotate-90' : ''} />
+      </span>
       <button
         type="button"
-        className="icon-btn h-12! w-auto! max-w-56 grid-cols-[auto_1fr_auto] gap-2 px-3 text-left"
+        className={`icon-btn w-auto! gap-2 ${upright ? 'h-auto! gap-1 py-1.5 text-center' : 'h-12! max-w-56 grid-cols-[auto_1fr_auto] px-3 text-left'}`}
         title={`${t('notebook')}: ${name}`}
         aria-label={`${t('notebook')}: ${name}`}
         aria-pressed={panel === 'notebooks'}
         onClick={() => togglePanel('notebooks')}
       >
         <BookOpen size="1.4em" strokeWidth={1.8} />
-        <span className="min-w-0">
+        <span className="min-w-0 max-w-full">
           <span className="block text-xs">{t('notebook')}</span>
           <span className="block truncate font-semibold">{name}</span>
         </span>
-        <ChevronsUpDown size="1em" className="opacity-60" />
+        {!upright && <ChevronsUpDown size="1em" className="opacity-60" />}
       </button>
-      <span className="mx-1 h-8 w-px bg-base-300" />
+      <span className={`flex-none bg-base-300 ${upright ? 'mx-2 my-1 h-px' : 'mx-1 h-8 w-px'}`} />
       <DockButton icon={StickyNote} text={t('dockNote')} label={withKey(t('newNote'), hotkeys.newNote)} onClick={() => createNote()} />
       <DockButton icon={ListTodo} text={t('todo')} onClick={openTodo} />
       <DockButton icon={CalcIcon} text={t('calc')} onClick={() => openWidget('calc')} />
@@ -172,7 +207,7 @@ function Dock(): ReactNode {
       <DockButton icon={Settings} text={t('settings')} pressed={panel === 'settings'} onClick={() => togglePanel('settings')} />
       <button
         type="button"
-        className="btn btn-primary ml-1 h-12"
+        className={`btn btn-primary flex-none ${upright ? 'mt-1 h-auto min-h-12 flex-col gap-0.5 px-1 py-1.5 text-xs [word-break:auto-phrase]' : 'ml-1 h-12'}`}
         title={withKey(t(playing ? 'backToGame' : 'close'), hotkeys.toggle)}
         onClick={() => window.gs.setMode('passive')}
       >

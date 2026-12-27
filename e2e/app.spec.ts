@@ -297,3 +297,30 @@ test('the transparency sliders show the real result while they move', async () =
   await setMode(page, 'passive')
   expect(await note.evaluate((el) => getComputedStyle(el).opacity)).toBe(during[0])
 })
+
+test('the menu moves to any side by dragging, and stays there', async () => {
+  const menu = page.locator('[data-dock]')
+  const drag = async (x: number, y: number): Promise<void> => {
+    const grip = (await menu.locator('[data-grip]').boundingBox())!
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x, y, { steps: 5 })
+    await page.mouse.up()
+  }
+  const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  for (const [side, x, y] of [['top', width / 2, 10], ['left', 10, height / 2], ['bottom', width / 2, height - 10], ['right', width - 10, height / 2]] as const) {
+    await drag(x, y)
+    await expect(menu).toHaveAttribute('data-dock', side)
+    const box = (await menu.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(width)
+    expect(box.y + box.height).toBeLessThanOrEqual(height)
+  }
+  // Panels open beside the menu, and new windows keep clear of it.
+  await page.getByRole('button', { name: '設定' }).click()
+  const box = (await menu.boundingBox())!
+  const settings = (await page.getByRole('region', { name: '設定' }).boundingBox())!
+  expect(settings.x + settings.width).toBeLessThanOrEqual(box.x)
+  await expect.poll(() => saved()?.settings.dock).toBe('right')
+})

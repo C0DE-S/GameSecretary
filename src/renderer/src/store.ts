@@ -11,6 +11,7 @@ import type {
   NoteElement,
   Settings,
   Shot,
+  Side,
   StrokeElement,
   TodoItem,
   TodoList,
@@ -219,18 +220,25 @@ const WIDGET_SIZE: Record<WidgetKind, [number, number]> = { note: [510, 440], to
 /** Finds the place nearest the center that covers the least of the windows already open. */
 function freeSpot(w: number, h: number, widgets: Widget[]): [number, number] {
   const gap = 12
-  const maxX = Math.max(gap, innerWidth - w - gap)
-  // Keep clear of the toolbar where the screen is tall enough.
-  const maxY = Math.max(gap, innerHeight - h - 90)
-  const clampTo = (n: number, max: number): number => Math.round(Math.min(max, Math.max(gap, n)))
-  const centerX = clampTo((innerWidth - w) / 2, maxX)
-  const centerY = clampTo((innerHeight - h) / 2 - 40, maxY)
-  const xs = [centerX, gap, maxX, ...widgets.flatMap((o) => [o.x + o.w + gap, o.x - w - gap])]
-  const ys = [centerY, gap, maxY, ...widgets.flatMap((o) => [o.y, o.y + o.h + gap, o.y - h - gap])]
+  // Keep clear of the menu where the screen is large enough.
+  const menu = document.querySelector<HTMLElement>('[data-dock]')
+  const side = menu?.dataset.dock
+  const taken = (at: Side, size = 0): number => (side === at ? size + 28 : gap)
+  const minX = taken('left', menu?.offsetWidth)
+  const minY = taken('top', menu?.offsetHeight)
+  const maxX = Math.max(gap, innerWidth - w - taken('right', menu?.offsetWidth))
+  const maxY = Math.max(gap, innerHeight - h - taken('bottom', menu?.offsetHeight))
+  const clampTo = (n: number, min: number, max: number): number => Math.round(Math.min(max, Math.max(min, n)))
+  const clampX = (n: number): number => clampTo(n, minX, maxX)
+  const clampY = (n: number): number => clampTo(n, minY, maxY)
+  const centerX = clampX((innerWidth - w) / 2)
+  const centerY = clampY((innerHeight - h) / 2 - 40)
+  const xs = [centerX, minX, maxX, ...widgets.flatMap((o) => [o.x + o.w + gap, o.x - w - gap])]
+  const ys = [centerY, minY, maxY, ...widgets.flatMap((o) => [o.y, o.y + o.h + gap, o.y - h - gap])]
   let best: [number, number] = [centerX, centerY]
   let bestCost = Infinity
-  for (const x of xs.map((n) => clampTo(n, maxX))) {
-    for (const y of ys.map((n) => clampTo(n, maxY))) {
+  for (const x of xs.map(clampX)) {
+    for (const y of ys.map(clampY)) {
       const covered = widgets.reduce((sum, o) => {
         const overlapX = Math.max(0, Math.min(x + w, o.x + o.w) - Math.max(x, o.x))
         const overlapY = Math.max(0, Math.min(y + h, o.y + o.h) - Math.max(y, o.y))

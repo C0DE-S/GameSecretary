@@ -1,5 +1,6 @@
 import {
   HOTKEY_ACTIONS,
+  SIDES,
   type AppState,
   type HotkeyAction,
   type Lang,
@@ -86,7 +87,7 @@ export function normalizeSettings(value: unknown, lang: Lang): Settings {
     scale: SCALES.reduce((a, b) => (Math.abs(b - num(s.scale, d.scale)) < Math.abs(a - num(s.scale, d.scale)) ? b : a)),
     panelOpacity: num(s.panelOpacity, d.panelOpacity, 0.4, 1),
     dim: num(s.dim, d.dim, 0, 0.8),
-    dock: oneOf(s.dock, ['bottom', 'top'], d.dock),
+    dock: oneOf(s.dock, SIDES, d.dock),
     display: oneOf(s.display, ['cursor', 'primary'], d.display),
     clickablePins: bool(s.clickablePins, d.clickablePins),
     followGame: bool(s.followGame, d.followGame),
