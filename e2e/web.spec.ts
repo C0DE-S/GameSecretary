@@ -154,3 +154,20 @@ test('a link in a note opens in the browser', async () => {
   await expect(page.locator('[data-widget=web]')).toBeVisible()
   await expect(address()).toHaveValue(`${site}/second`)
 })
+
+test('a page out of sight stops working, and goes on when it is back', async () => {
+  await visit(`${site}/first`)
+  await inPage('void (window.count = 0, setInterval(() => count++, 10))')
+  await expect.poll(() => inPage<number>('count')).toBeGreaterThan(5)
+  await setMode(page, 'passive')
+  await page.waitForTimeout(500)
+  await setMode(page, 'active')
+  const first = await inPage<number>('count')
+  await setMode(page, 'passive')
+  await page.waitForTimeout(1500)
+  await setMode(page, 'active')
+  // 150 more, had it gone on.
+  expect((await inPage<number>('count')) - first).toBeLessThan(90)
+  const now = await inPage<number>('count')
+  await expect.poll(() => inPage<number>('count')).toBeGreaterThan(now)
+})

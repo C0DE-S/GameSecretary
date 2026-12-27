@@ -1,4 +1,4 @@
-import type { Settings } from '../../shared/types'
+import { FONT_STYLES, type FontStyle, type Settings } from '../../shared/types'
 
 /** Every theme the app offers. The names match the themes compiled in styles.css. */
 export const DARK_THEMES = [
@@ -11,12 +11,17 @@ export const LIGHT_THEMES = [
 ]
 export const THEMES = [...DARK_THEMES, ...LIGHT_THEMES]
 
-const FONTS: Record<Settings['font'], string> = {
+const FONTS: Record<FontStyle, string> = {
   sans: '"Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif',
   rounded: '"BIZ UDPGothic", "Meiryo UI", "Hiragino Maru Gothic ProN", "Yu Gothic UI", sans-serif',
   serif: '"BIZ UDPMincho", "Yu Mincho", "Hiragino Mincho ProN", serif',
   mono: '"Cascadia Mono", "BIZ UDGothic", Consolas, monospace'
 }
+
+export const isFontStyle = (font: string): font is FontStyle => FONT_STYLES.includes(font as FontStyle)
+
+/** A font that is missing, such as on another computer, gives way to the default one. */
+const fontFamily = (font: string): string => (isFontStyle(font) ? FONTS[font] : `"${font.replace(/["\\\n]/g, '')}", ${FONTS.sans}`)
 
 function luminance(rgb: number[]): number {
   const [r, g, b] = rgb.map((n) => (n / 255 <= 0.04045 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4))
@@ -48,7 +53,7 @@ export function themeVariables(settings: Settings): Record<string, string> {
   const { base, content, primary, radius } = settings.overrides
   const vars: Record<string, string> = {
     '--panel-opacity': `${Math.round(settings.panelOpacity * 100)}%`,
-    '--app-font': FONTS[settings.font],
+    '--app-font': fontFamily(settings.font),
     'font-size': `${14 * settings.scale}px`
   }
   if (base) {
@@ -82,7 +87,7 @@ export function applyTheme(settings: Settings): void {
   applied = Object.keys(vars)
 }
 
-const LOOK_KEYS = ['theme', 'overrides', 'font', 'scale', 'panelOpacity', 'dim', 'dock'] as const
+const LOOK_KEYS = ['theme', 'overrides', 'font', 'scale', 'panelOpacity', 'solidText', 'dim', 'dock'] as const
 export type Look = Pick<Settings, (typeof LOOK_KEYS)[number]>
 
 export const pickLook = (s: Settings): Look =>

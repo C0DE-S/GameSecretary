@@ -142,7 +142,7 @@ export interface Widget {
   w: number
   h: number
   pinned: boolean
-  /** Opacity while pinned over the game, 0.2 to 1. */
+  /** Opacity while pinned over the game, 0 to 1. */
   opacity: number
 }
 
@@ -164,14 +164,20 @@ export type Side = (typeof SIDES)[number]
 export const MENU_ITEMS = ['note', 'todo', 'calc', 'timer', 'counter', 'web', 'capture', 'clock'] as const
 export type MenuItem = (typeof MENU_ITEMS)[number]
 
+export const FONT_STYLES = ['sans', 'rounded', 'serif', 'mono'] as const
+export type FontStyle = (typeof FONT_STYLES)[number]
+
 export interface Settings {
   lang: Lang
   theme: string
   overrides: ThemeOverrides
-  font: 'sans' | 'rounded' | 'serif' | 'mono'
+  /** One of FONT_STYLES, or the name of a font on this computer. */
+  font: string
   scale: number
   panelOpacity: number
   dim: number
+  /** Over the game, lets the background show through but keeps the text as it is. */
+  solidText: boolean
   dock: Side
   hiddenItems: MenuItem[]
   display: 'cursor' | 'primary'
@@ -183,6 +189,8 @@ export interface Settings {
   volume: number
   hotkeys: Record<HotkeyAction, string>
   welcomed: boolean
+  /** Whether closing a note has explained once where to find it again. */
+  toldWhereNotesGo: boolean
 }
 
 /** Keeps the cookies of web pages apart from the overlay. */
@@ -275,6 +283,8 @@ export interface GsApi {
   saveImage(data: ArrayBuffer): Promise<ImageRef | null>
   readImage(file: string): Promise<ArrayBuffer | null>
   openDataFolder(): void
+  /** Stops or continues the web pages, for the time they are out of sight. */
+  restPages(rest: boolean): void
   /** To be awaited before leaving a web page. */
   endStuckPages(): Promise<void>
   openExternal(url: string): void

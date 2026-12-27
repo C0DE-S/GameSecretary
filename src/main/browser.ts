@@ -6,6 +6,28 @@ import { WEB_PARTITION } from '../shared/types'
 const ANSWER_MS = 1500
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
+/**
+ * Stops the scripts of the pages while nobody can see them, so that they cost the game nothing. To
+ * Chromium a page inside another one always counts as visible, so it is held the way a debugger does.
+ */
+export async function restPages(host: WebContents, rest: boolean): Promise<void> {
+  for (const page of webContents.getAllWebContents()) {
+    if (page.getType() !== 'webview' || page.hostWebContents !== host || page.isCrashed()) continue
+    try {
+      if (!rest) {
+        // Lets the scripts go on, too.
+        if (page.debugger.isAttached()) page.debugger.detach()
+        continue
+      }
+      if (!page.debugger.isAttached()) page.debugger.attach()
+      await page.debugger.sendCommand('Debugger.enable')
+      await page.debugger.sendCommand('Debugger.pause')
+    } catch (error) {
+      console.error('The page goes on in the background', error)
+    }
+  }
+}
+
 /** Ends a page that has stopped answering, since it could not be left otherwise. */
 export async function endStuckPages(host: WebContents): Promise<void> {
   for (const page of webContents.getAllWebContents()) {

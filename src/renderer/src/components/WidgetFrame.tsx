@@ -1,5 +1,5 @@
 import { Pin, Trash2, X } from 'lucide-react'
-import type { PointerEvent, ReactNode } from 'react'
+import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import type { Widget } from '../../../shared/types'
 import { trackDrag } from '../drag'
 import { useT } from '../i18n'
@@ -54,6 +54,9 @@ function snapToOthers([x, y]: [number, number], w: number, h: number, id: string
   return [x, y]
 }
 
+const fade = (opacity: number, solidText: boolean): CSSProperties =>
+  solidText ? ({ '--fade': `${Math.round(opacity * 100)}%` } as CSSProperties) : { opacity }
+
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
 
 export function WidgetFrame({ widget, z, viewport, hidden = false }: {
@@ -66,6 +69,10 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
   const t = useT()
   const active = useApp((s) => s.mode === 'active')
   const previewing = useApp((s) => s.previewing)
+  // A web page has a background of its own, so it can only fade as a whole.
+  const solidText = useApp((s) => s.data.settings.solidText) && widget.kind !== 'web'
+  const least = solidText ? 0 : 0.2
+  const seeThrough = !active || previewing === widget.id
   const note = useApp((s) => (widget.kind === 'note' ? s.data.notes.find((n) => n.id === widget.refId) : undefined))
   const list = useApp((s) => (widget.kind === 'todo' ? s.data.todoLists.find((l) => l.id === widget.refId) : undefined))
   const [vw, vh] = viewport
@@ -117,12 +124,12 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
 
   return (
     <section
-      className="panel absolute flex flex-col overflow-hidden"
+      className={`panel absolute flex flex-col overflow-hidden ${seeThrough && solidText ? 'solid-text' : ''}`}
       data-widget={widget.kind}
       data-id={widget.id}
       aria-label={title || fallback}
       // Over the game, a window takes no more room than its contents need.
-      style={{ left: x, ...(active || !atBottom ? { top: y } : { bottom: vh - y - h }), width: w, height: active || widget.kind === 'web' ? h : 'auto', maxHeight: h, zIndex: z, visibility: hidden ? 'hidden' : undefined, opacity: active && previewing !== widget.id ? 1 : widget.opacity }}
+      style={{ left: x, ...(active || !atBottom ? { top: y } : { bottom: vh - y - h }), width: w, height: active || widget.kind === 'web' ? h : 'auto', maxHeight: h, zIndex: z, visibility: hidden ? 'hidden' : undefined, ...(seeThrough && fade(Math.max(least, widget.opacity), solidText)) }}
       onPointerDownCapture={() => active && focusWidget(widget.id)}
     >
       {active ? (
@@ -172,7 +179,7 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
             target={widget.id}
             label={t('pinOpacity')}
             opacity={widget.opacity}
-            min={0.2}
+            min={least}
             className="min-w-0 flex-1"
             onChange={(opacity) => updateWidget(widget.id, { opacity })}
           />

@@ -26,6 +26,7 @@ const api: GsApi = {
   discardShot: () => ipcRenderer.send('discardShot'),
   saveImage: async (data) => ipcRenderer.invoke('saveImage', await toPng(data).catch(() => data)),
   readImage: (file) => ipcRenderer.invoke('readImage', file),
+  restPages: (rest) => ipcRenderer.send('restPages', rest),
   endStuckPages: () => ipcRenderer.invoke('endStuckPages'),
   openExternal: (url) => ipcRenderer.send('openExternal', url),
   clearWebData: () => ipcRenderer.invoke('clearWebData'),

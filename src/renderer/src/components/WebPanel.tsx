@@ -107,8 +107,18 @@ export function WebPanel({ widgetId, hidden }: { widgetId: string; hidden: boole
       // There is no page yet.
     }
     el.addEventListener('dom-ready', mute)
-    if (hidden) void el.executeJavaScript(`document.querySelectorAll('video, audio').forEach((m) => m.pause())`).catch(() => undefined)
-    return () => void el.removeEventListener('dom-ready', mute)
+    let resting = hidden
+    if (hidden) {
+      void el
+        .executeJavaScript(`document.querySelectorAll('video, audio').forEach((m) => m.pause())`)
+        .catch(() => undefined)
+        .then(() => resting && window.gs.restPages(true))
+    }
+    return () => {
+      el.removeEventListener('dom-ready', mute)
+      resting = false
+      if (hidden) window.gs.restPages(false)
+    }
   }, [hidden, start !== '']) // eslint-disable-line
 
   return (

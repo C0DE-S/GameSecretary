@@ -73,6 +73,9 @@ export async function noteImage(note: Note, width: number, height: number): Prom
   context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--color-base-100') || '#1d232a'
   context.fillRect(0, 0, w, h)
 
+  // Read first: the note may be closed while the pictures load.
+  const texts = note.elements.flatMap((e) => (e.type === 'text' && e.text.trim() ? [textLines(e)] : []))
+
   for (const e of note.elements) {
     if (e.type !== 'image') continue
     const data = await window.gs.readImage(e.file)
@@ -94,9 +97,7 @@ export async function noteImage(note: Note, width: number, height: number): Prom
     }
   }
   context.globalAlpha = 1
-  for (const e of note.elements) {
-    if (e.type !== 'text' || !e.text.trim()) continue
-    const { lines, font, color, ascent } = textLines(e)
+  for (const { lines, font, color, ascent } of texts) {
     context.font = font
     context.fillStyle = color
     for (const line of lines) context.fillText(line.text, line.x, line.y + ascent)

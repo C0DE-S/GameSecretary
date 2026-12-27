@@ -341,6 +341,10 @@ export function closeWidget(id: string): void {
     // A note without anything on it would only pile up in the list.
     notes: notes.filter((n) => n.id !== refId || !isBlank(n))
   })
+  const { settings, notes: kept, todoLists } = get().data
+  if (settings.toldWhereNotesGo || !refId || ![...kept, ...todoLists].some((d) => d.id === refId)) return
+  updateSettings({ toldWhereNotesGo: true })
+  toast('closedNote', { ms: 8000, action: { key: 'openNotebooks', run: () => set({ panel: 'notebooks' }) } })
 }
 
 // ---- Notes ----------------------------------------------------------------

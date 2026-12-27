@@ -307,3 +307,26 @@ test('windows stick to each other', async () => {
   await page.mouse.up()
   expect(await box('timer')).toMatchObject({ x: calc.x + calc.width + 8, y: calc.y })
 })
+
+test('the first closed note says where to find it again', async () => {
+  await button('メモ').click()
+  await page.keyboard.insertText('どこへ行く')
+  const close = () => page.locator('[data-widget=note]').getByRole('button', { name: /^閉じる/ }).click()
+  await close()
+  await button('ノートを開く').click()
+  await page.locator('[data-document]').getByRole('button', { name: /どこへ行く/ }).first().click()
+  await expect(page.locator('textarea.note-text')).toHaveValue('どこへ行く')
+  await close()
+  await expect(page.locator('[data-widget=note]')).toHaveCount(0)
+  await expect(button('ノートを開く')).toHaveCount(0)
+})
+
+test('any font on the computer can be chosen', async () => {
+  await button('設定').click()
+  const font = page.getByRole('combobox', { name: 'フォント' })
+  await expect.poll(() => font.locator('optgroup option').count()).toBeGreaterThan(1)
+  const name = (await font.locator('optgroup option').first().getAttribute('value'))!
+  await font.selectOption(name)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain(name)
+  await expect.poll(() => saved()?.settings.font).toBe(name)
+})

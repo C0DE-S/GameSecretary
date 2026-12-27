@@ -273,7 +273,7 @@ function Picture({ element, noteId, selected, zoom }: { element: ImageElement; n
           {t('imageMissing')}
         </div>
       ) : (
-        <img src={`gs-image://file/${element.file}`} alt="" draggable={false} className="size-full rounded-sm" onError={() => setMissing(true)} />
+        <img src={`gs-image://file/${element.file}`} alt="" draggable={false} className="picture size-full rounded-sm" onError={() => setMissing(true)} />
       )}
       {selected && (
         <span

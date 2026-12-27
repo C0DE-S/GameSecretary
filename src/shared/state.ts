@@ -45,6 +45,7 @@ export function defaultSettings(lang: Lang): Settings {
     font: 'sans',
     scale: 1,
     panelOpacity: 0.95,
+    solidText: true,
     dim: 0.35,
     dock: 'bottom',
     hiddenItems: [],
@@ -54,7 +55,8 @@ export function defaultSettings(lang: Lang): Settings {
     openAtLogin: false,
     volume: 0.5,
     hotkeys: { ...DEFAULT_HOTKEYS },
-    welcomed: false
+    welcomed: false,
+    toldWhereNotesGo: false
   }
 }
 
@@ -114,8 +116,9 @@ export function normalizeSettings(value: unknown, lang: Lang): Settings {
     lang: oneOf(s.lang, ['ja', 'en'], d.lang),
     theme: /^[a-z0-9-]+$/.test(str(s.theme)) ? str(s.theme) : d.theme,
     overrides: normalizeOverrides(s.overrides),
-    font: oneOf(s.font, ['sans', 'rounded', 'serif', 'mono'], d.font),
+    font: str(s.font).slice(0, 100) || d.font,
     scale: SCALES.reduce((a, b) => (Math.abs(b - num(s.scale, d.scale)) < Math.abs(a - num(s.scale, d.scale)) ? b : a)),
+    solidText: bool(s.solidText, d.solidText),
     panelOpacity: num(s.panelOpacity, d.panelOpacity, 0.4, 1),
     dim: num(s.dim, d.dim, 0, 0.8),
     dock: oneOf(s.dock, SIDES, d.dock),
@@ -126,7 +129,8 @@ export function normalizeSettings(value: unknown, lang: Lang): Settings {
     openAtLogin: bool(s.openAtLogin, d.openAtLogin),
     volume: num(s.volume, d.volume, 0, 1),
     hotkeys,
-    welcomed: bool(s.welcomed, d.welcomed)
+    welcomed: bool(s.welcomed, d.welcomed),
+    toldWhereNotesGo: bool(s.toldWhereNotesGo, d.toldWhereNotesGo)
   }
 }
 
@@ -275,7 +279,7 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
         w: num(w.w, 360, 200),
         h: num(w.h, 320, 140),
         pinned: bool(w.pinned, false),
-        opacity: num(w.opacity, 0.85, 0.2, 1)
+        opacity: num(w.opacity, 0.85, 0, 1)
       })
     )
   return {

@@ -282,7 +282,8 @@ test('the transparency sliders show the real result while they move', async () =
   const box = (await slider.boundingBox())!
   const look = () =>
     page.evaluate(() => [
-      getComputedStyle(document.querySelector('[data-widget=note]')!).opacity,
+      // The part after the slash in "oklab(0.2 0 0 / 0.5)", which is left out for a solid color.
+      / ([\d.]+)\)$/.exec(getComputedStyle(document.querySelector('[data-widget=note]')!).backgroundColor)?.[1] ?? '1',
       getComputedStyle(document.querySelector('[data-backdrop]')!).backgroundColor
     ])
   const before = await look()
@@ -290,10 +291,17 @@ test('the transparency sliders show the real result while they move', async () =
   await page.mouse.down()
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 })
   const during = await look()
-  expect(Number(during[0])).toBeCloseTo(0.6, 1)
+  expect(Number(during[0])).toBeCloseTo(0.5, 1)
   expect(during[1]).toBe('rgba(0, 0, 0, 0)')
   await page.mouse.up()
   expect(await look()).toEqual(before)
+  await setMode(page, 'passive')
+  expect((await page.evaluate(() => getComputedStyle(document.querySelector('[data-widget=note]')!).backgroundColor))).toContain(`/ ${during[0]})`)
+  // The text stays solid unless the person wants it to fade too.
+  expect(await note.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  await setMode(page, 'active')
+  await button(/^(設定|Settings)$/).click()
+  await page.getByRole('checkbox', { name: /^(ゲーム中も文字は透かさない|Keep text solid in game)/ }).uncheck()
   await setMode(page, 'passive')
   expect(await note.evaluate((el) => getComputedStyle(el).opacity)).toBe(during[0])
 })

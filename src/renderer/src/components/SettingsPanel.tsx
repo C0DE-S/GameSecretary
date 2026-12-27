@@ -1,12 +1,12 @@
 import { X } from 'lucide-react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { DEFAULT_HOTKEYS, SCALES, defaultSettings, normalizeSettings } from '../../../shared/state'
-import { HOTKEY_ACTIONS, MENU_ITEMS, type HotkeyAction, type MenuItem, type Settings, type ThemeOverrides } from '../../../shared/types'
+import { FONT_STYLES, HOTKEY_ACTIONS, MENU_ITEMS, type HotkeyAction, type MenuItem, type Settings, type ThemeOverrides } from '../../../shared/types'
 import { acceleratorFrom, hotkeyLabel, isReserved } from '../hotkeys'
 import { useT, type Key } from '../i18n'
 import { saveNow, toast, updateSettings, useApp } from '../store'
 import { chime } from '../sound'
-import { DARK_THEMES, LIGHT_THEMES, THEMES, isReadable, pickLook } from '../theme'
+import { DARK_THEMES, LIGHT_THEMES, THEMES, isFontStyle, isReadable, pickLook } from '../theme'
 import { IconButton, TransparencySlider } from './common'
 
 const TABS = ['tabLook', 'tabKeys', 'tabGeneral'] as const
@@ -202,6 +202,54 @@ function MenuItems(): ReactNode {
   )
 }
 
+declare global {
+  interface Window {
+    /** Needs a click just before, such as the one that opened the settings. */
+    queryLocalFonts?: () => Promise<{ family: string }[]>
+  }
+}
+
+let installedFonts: Promise<string[]> | undefined
+
+function FontChoice(): ReactNode {
+  const t = useT()
+  const font = useApp((s) => s.data.settings.font)
+  const [families, setFamilies] = useState<string[]>([])
+  useEffect(() => {
+    installedFonts ??= (window.queryLocalFonts?.() ?? Promise.resolve([])).then(
+      (fonts) => [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b)),
+      () => {
+        installedFonts = undefined
+        return []
+      }
+    )
+    void installedFonts.then(setFamilies)
+  }, [])
+  const own = isFontStyle(font) || families.includes(font) ? families : [font, ...families]
+  return (
+    <Row label={t('font')}>
+      {(id) => (
+        <select id={id} className="select select-sm w-56" value={font} onChange={(e) => updateSettings({ font: e.target.value })}>
+          {FONT_STYLES.map((style) => (
+            <option key={style} value={style}>
+              {t(`font_${style}`)}
+            </option>
+          ))}
+          {own.length > 0 && (
+            <optgroup label={t('fontInstalled')}>
+              {own.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      )}
+    </Row>
+  )
+}
+
 function Look(): ReactNode {
   const t = useT()
   const settings = useApp((s) => s.data.settings)
@@ -243,12 +291,7 @@ function Look(): ReactNode {
         </div>
       )}
       <div className="space-y-3">
-        <Choice
-          label={t('font')}
-          value={settings.font}
-          options={[['sans', t('fontSans')], ['rounded', t('fontRounded')], ['serif', t('fontSerif')], ['mono', t('fontMono')]]}
-          onChange={(font) => updateSettings({ font })}
-        />
+        <FontChoice />
         {/* A list instead of a slider: the panel itself changes size, so a slider would move away from the mouse. */}
         <Choice
           label={t('scale')}
@@ -268,6 +311,9 @@ function Look(): ReactNode {
               onChange={(panelOpacity) => updateSettings({ panelOpacity })}
             />
           )}
+        </Row>
+        <Row label={t('solidText')} hint={t('solidTextHint')}>
+          {(id) => <input id={id} type="checkbox" className="toggle toggle-primary" checked={settings.solidText} onChange={(e) => updateSettings({ solidText: e.target.checked })} />}
         </Row>
         <Slider label={t('dim')} value={settings.dim} min={0} max={0.8} step={0.05} format={percent} onChange={(dim) => updateSettings({ dim })} />
         <Choice label={t('dock')} value={settings.dock} options={[['bottom', t('dockBottom')], ['top', t('dockTop')], ['left', t('dockLeft')], ['right', t('dockRight')]]} onChange={(dock) => updateSettings({ dock })} />

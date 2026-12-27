@@ -101,6 +101,26 @@ body {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
 }
 
+/* Over the game: only the surface lets the game show through. A halo keeps the text readable on any picture. */
+.solid-text {
+  --panel-opacity: var(--fade);
+  border-color: color-mix(in oklab, var(--color-base-300) var(--fade), transparent);
+  box-shadow: 0 6px 20px rgb(0 0 0 / calc(0.28 * var(--fade)));
+  text-shadow:
+    0 0 1px var(--color-base-100),
+    0 0 2px var(--color-base-100),
+    0 0 5px var(--color-base-100);
+}
+.solid-text :is(textarea, input) {
+  text-shadow: inherit;
+}
+.solid-text .checkbox:not(:checked) {
+  background: color-mix(in oklab, var(--color-base-100) 45%, transparent);
+}
+.solid-text .picture {
+  opacity: max(20%, var(--fade));
+}
+
 [data-dragging] webview {
   pointer-events: none;
 }
