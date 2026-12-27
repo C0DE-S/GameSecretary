@@ -541,9 +541,9 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
 
   const copy = async (): Promise<void> => {
     try {
-      const image = await noteImage(note, Math.max(right, textRight(surface.current!)), contentBottom(elements))
+      const { image, scale } = await noteImage(note, Math.max(right, textRight(surface.current!)), contentBottom(elements))
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })])
-      toast('copiedImage')
+      toast(scale < 1 ? 'copiedSmall' : 'copiedImage')
     } catch (error) {
       console.error('Copying the note failed', error)
       toast('errorCopyImage', { error: true })

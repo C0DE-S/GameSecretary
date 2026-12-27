@@ -34,8 +34,12 @@ function textLines(element: TextElement): { lines: Line[]; font: string; color: 
     if (!rect || char === '\n') continue
     const y = rect.top - top + element.y
     const last = lines.at(-1)
-    if (last && Math.abs(last.y - y) < element.size / 2) last.text += char
-    else lines.push({ text: char, x: rect.left - left + element.x, y })
+    const x = rect.left - left + element.x
+    if (last && Math.abs(last.y - y) < element.size / 2) {
+      last.text += char
+      // Arabic and Hebrew go from right to left.
+      last.x = Math.min(last.x, x)
+    } else lines.push({ text: char, x, y })
   }
   copy.remove()
   const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
@@ -58,7 +62,7 @@ export function textRight(surface: HTMLElement): number {
 }
 
 /** Draws a whole note, also the part that is scrolled out of view. The note has to be open. */
-export async function noteImage(note: Note, width: number, height: number): Promise<Blob> {
+export async function noteImage(note: Note, width: number, height: number): Promise<{ image: Blob; scale: number }> {
   const [w, h] = [Math.ceil(width + MARGIN), Math.ceil(height + MARGIN)]
   const scale = Math.min(SCALE, MAX_SIDE / w, MAX_SIDE / h, Math.sqrt(MAX_PIXELS / (w * h)))
   const canvas = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale))
@@ -70,7 +74,9 @@ export async function noteImage(note: Note, width: number, height: number): Prom
   for (const e of note.elements) {
     if (e.type !== 'image') continue
     const data = await window.gs.readImage(e.file)
-    if (data) context.drawImage(await createImageBitmap(new Blob([data])), e.x, e.y, e.w, e.h)
+    // A picture that is missing or damaged is left out.
+    const picture = data && (await createImageBitmap(new Blob([data])).catch(() => null))
+    if (picture) context.drawImage(picture, e.x, e.y, e.w, e.h)
   }
   context.lineCap = context.lineJoin = 'round'
   for (const e of note.elements) {
@@ -93,5 +99,5 @@ export async function noteImage(note: Note, width: number, height: number): Prom
     context.fillStyle = color
     for (const line of lines) context.fillText(line.text, line.x, line.y + ascent)
   }
-  return canvas.convertToBlob()
+  return { image: await canvas.convertToBlob(), scale }
 }
