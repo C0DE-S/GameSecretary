@@ -9,6 +9,7 @@ import type {
   NoteElement,
   Settings,
   Shot,
+  StrokeElement,
   TodoItem,
   TodoList,
   Widget,
@@ -211,10 +212,26 @@ export function undoRedo(noteId: string, direction: 'undo' | 'redo'): void {
   setElements(noteId, () => target)
 }
 
+const extents = new WeakMap<StrokeElement, [number, number]>()
+
+/** The right and bottom edge of a stroke. Remembered, since a page can hold tens of thousands of points. */
+export function strokeExtent(stroke: StrokeElement): [number, number] {
+  let extent = extents.get(stroke)
+  if (!extent) {
+    extent = [0, 0]
+    for (const [x, y] of stroke.points) {
+      extent[0] = Math.max(extent[0], x + stroke.size)
+      extent[1] = Math.max(extent[1], y + stroke.size)
+    }
+    extents.set(stroke, extent)
+  }
+  return extent
+}
+
 export function contentBottom(elements: NoteElement[]): number {
   return elements.reduce((bottom, e) => {
     if (e.type === 'image') return Math.max(bottom, e.y + e.h)
-    if (e.type === 'stroke') return Math.max(bottom, ...e.points.map((p) => p[1] + e.size))
+    if (e.type === 'stroke') return Math.max(bottom, strokeExtent(e)[1])
     if (!e.text.trim()) return bottom
     const drawn = document.querySelector<HTMLElement>(`[data-text="${e.id}"]`)?.offsetHeight
     return Math.max(bottom, e.y + (drawn ?? e.text.split('\n').length * e.size * 1.55))
@@ -226,7 +243,7 @@ export function addImage(image: ImageRef, noteId: string, at?: { x: number; y: n
   const id = get().data.notes.some((n) => n.id === noteId) ? noteId : createNote({ typing: false })
   openWidget('note', id)
   const widget = get().data.widgets.find((w) => w.refId === id)
-  const width = Math.min(image.width, Math.max(160, (widget?.w ?? 510) - 38))
+  const width = Math.min(image.width, Math.max(160, (widget?.w ?? 510) - 44))
   checkpoint(id)
   setElements(id, (elements) => {
     const kept = elements.filter((e) => e.type !== 'text' || e.text.trim())

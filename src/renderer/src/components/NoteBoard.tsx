@@ -35,6 +35,7 @@ import {
   newId,
   newText,
   setElements,
+  strokeExtent,
   toast,
   undoRedo,
   useApp,
@@ -289,7 +290,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     0,
     ...images.map((e) => e.x + e.w + 12),
     ...texts.map((e) => (e.w ? e.x + e.w + 12 : 0)),
-    ...strokes.flatMap((e) => e.points.map((p) => p[0] + e.size))
+    ...strokes.map((e) => strokeExtent(e)[0])
   )
   const width = Math.max(view[0] / zoom, right)
   // Leave room below the content to keep writing.
@@ -464,7 +465,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
           if (target?.type === 'text') editText(target.id)
         }}
       >
-        <div className="overflow-hidden" style={{ width: width * zoom, height: height * zoom }}>
+        <div className="overflow-hidden" style={{ width: right * zoom > view[0] ? right * zoom : '100%', height: height * zoom }}>
           <div
             ref={surface}
             className="relative origin-top-left"
