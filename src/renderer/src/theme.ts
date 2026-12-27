@@ -18,13 +18,30 @@ const FONTS: Record<Settings['font'], string> = {
   mono: '"Cascadia Mono", "BIZ UDGothic", Consolas, monospace'
 }
 
+function luminance(rgb: number[]): number {
+  const [r, g, b] = rgb.map((n) => (n / 255 <= 0.04045 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 /** Black or white, whichever reads better on the given color. */
-export function readableOn(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+export const readableOn = (hex: string): string =>
+  luminance([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))) > 0.179 ? '#111111' : '#ffffff'
+
+/** Whether the text stands out from the background at all. Themes bring colors in any notation, so a canvas reads them. */
+export function isReadable({ theme, overrides }: Settings): boolean {
+  if (!overrides.content) return true
+  const probe = Object.assign(document.createElement('div'), { hidden: true })
+  probe.dataset.theme = theme
+  document.body.append(probe)
+  const base = overrides.base || getComputedStyle(probe).getPropertyValue('--color-base-100')
+  probe.remove()
+  const canvas = new OffscreenCanvas(1, 1).getContext('2d')!
+  const [a, b] = [base, overrides.content].map((color) => {
+    canvas.fillStyle = color
+    canvas.fillRect(0, 0, 1, 1)
+    return luminance([...canvas.getImageData(0, 0, 1, 1).data.subarray(0, 3)])
   })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#111111' : '#ffffff'
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) > 2
 }
 
 export function themeVariables(settings: Settings): Record<string, string> {

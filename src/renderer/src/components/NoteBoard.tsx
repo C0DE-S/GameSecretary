@@ -1,10 +1,15 @@
 import {
+  ArrowUpRight,
+  Circle,
   Eraser,
   Highlighter,
   ImagePlus,
   MousePointer2,
   Pen,
   Redo2,
+  Shapes,
+  Slash,
+  Square,
   Type,
   Undo2,
   type LucideIcon
@@ -23,7 +28,17 @@ import {
   type PointerEvent,
   type ReactNode
 } from 'react'
-import type { ImageElement, Note, NoteElement, Point, StrokeElement, TextElement } from '../../../shared/types'
+import {
+  SHAPES,
+  type ImageElement,
+  type Note,
+  type NoteElement,
+  type Point,
+  type ShapeElement,
+  type ShapeKind,
+  type StrokeElement,
+  type TextElement
+} from '../../../shared/types'
 import { trackDrag, trackPointer } from '../drag'
 import { useT, type Key } from '../i18n'
 import {
@@ -49,8 +64,11 @@ const TOOLS: { tool: Tool; icon: LucideIcon; label: Key; shortcut: string }[] = 
   { tool: 'text', icon: Type, label: 'toolText', shortcut: 't' },
   { tool: 'pen', icon: Pen, label: 'toolPen', shortcut: 'p' },
   { tool: 'marker', icon: Highlighter, label: 'toolMarker', shortcut: 'm' },
+  { tool: 'shape', icon: Shapes, label: 'toolShape', shortcut: 's' },
   { tool: 'eraser', icon: Eraser, label: 'toolEraser', shortcut: 'e' }
 ]
+
+const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = { arrow: ArrowUpRight, line: Slash, rect: Square, ellipse: Circle }
 
 // ---- Geometry -------------------------------------------------------------
 
@@ -80,12 +98,41 @@ function distanceToSegment(px: number, py: number, a: Point, b: Point): number {
   return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy)
 }
 
-function touchesStroke(s: StrokeElement, x: number, y: number, radius: number): boolean {
+/** The outline of a shape as a chain of points. */
+function shapeOutline({ shape, from: [x1, y1], to: [x2, y2] }: ShapeElement): Point[] {
+  if (shape === 'rect') return [[x1, y1, 0], [x2, y1, 0], [x2, y2, 0], [x1, y2, 0], [x1, y1, 0]]
+  if (shape === 'ellipse') {
+    return Array.from({ length: 33 }, (_, i): Point => {
+      const angle = (i / 16) * Math.PI
+      return [(x1 + x2) / 2 + (Math.cos(angle) * (x2 - x1)) / 2, (y1 + y2) / 2 + (Math.sin(angle) * (y2 - y1)) / 2, 0]
+    })
+  }
+  return [[x1, y1, 0], [x2, y2, 0]]
+}
+
+/** The end of a shape drawn with Shift: steps of 45 degrees, or equal sides. */
+function straighten(kind: ShapeKind, [x1, y1]: [number, number], [x2, y2]: [number, number]): [number, number] {
+  const [dx, dy] = [x2 - x1, y2 - y1]
+  if (kind === 'rect' || kind === 'ellipse') {
+    const side = Math.max(Math.abs(dx), Math.abs(dy))
+    return [x1 + side * (dx < 0 ? -1 : 1), y1 + side * (dy < 0 ? -1 : 1)]
+  }
+  const angle = (Math.round((Math.atan2(dy, dx) / Math.PI) * 4) * Math.PI) / 4
+  const length = Math.hypot(dx, dy)
+  return [Math.round(x1 + Math.cos(angle) * length), Math.round(y1 + Math.sin(angle) * length)]
+}
+
+function touchesLine(s: StrokeElement | ShapeElement, x: number, y: number, radius: number): boolean {
+  if (s.type === 'shape') {
+    const outline = shapeOutline(s)
+    return outline.some((p, i) => distanceToSegment(x, y, outline[Math.max(0, i - 1)], p) <= radius + s.size / 2)
+  }
   const reach = radius + (s.tool === 'marker' ? s.size * 2 : s.size / 2)
   return s.points.some((p, i) => distanceToSegment(x, y, s.points[Math.max(0, i - 1)], p) <= reach)
 }
 
 function moveElement<T extends NoteElement>(e: T, dx: number, dy: number): T {
+  if (e.type === 'shape') return { ...e, from: [e.from[0] + dx, e.from[1] + dy], to: [e.to[0] + dx, e.to[1] + dy] }
   return e.type === 'stroke'
     ? { ...e, points: e.points.map(([x, y, p]): Point => [x + dx, y + dy, p]) }
     : { ...e, x: Math.max(0, e.x + dx), y: Math.max(0, e.y + dy) }
@@ -103,6 +150,29 @@ const Stroke = memo(function Stroke({ stroke, selected }: { stroke: StrokeElemen
       strokeWidth={1.5}
       strokeDasharray="4 3"
     />
+  )
+})
+
+const Shape = memo(function Shape({ shape, selected }: { shape: ShapeElement; selected: boolean }): ReactNode {
+  const { from, to, size, color } = shape
+  const line = { fill: 'none', stroke: color, strokeWidth: size, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+  const [x, y] = [Math.min(from[0], to[0]), Math.min(from[1], to[1])]
+  const [w, h] = [Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])]
+  // Two short lines, swept back from the tip.
+  const angle = Math.atan2(to[1] - from[1], to[0] - from[0])
+  const barb = Math.min(8 + size * 2.5, Math.hypot(w, h) * 0.6)
+  const back = (side: number): string =>
+    `${to[0] - barb * Math.cos(angle + side * 0.5)} ${to[1] - barb * Math.sin(angle + side * 0.5)}`
+  return (
+    <g data-shape={shape.shape} opacity={selected ? 0.75 : 1}>
+      {shape.shape === 'rect' && <rect x={x} y={y} width={w} height={h} {...line} />}
+      {shape.shape === 'ellipse' && <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} {...line} />}
+      {(shape.shape === 'line' || shape.shape === 'arrow') && <path d={`M${from.join(' ')}L${to.join(' ')}`} {...line} />}
+      {shape.shape === 'arrow' && <path d={`M${back(1)}L${to.join(' ')}L${back(-1)}`} {...line} />}
+      {selected && (
+        <rect x={x - size - 3} y={y - size - 3} width={w + 2 * size + 6} height={h + 2 * size + 6} fill="none" stroke="var(--color-primary)" strokeWidth={1.5} strokeDasharray="4 3" />
+      )}
+    </g>
   )
 })
 
@@ -199,12 +269,20 @@ function TextBox({
 }
 
 function Picture({ element, noteId, selected, zoom }: { element: ImageElement; noteId: string; selected: boolean; zoom: number }): ReactNode {
+  const t = useT()
+  const [missing, setMissing] = useState(false)
   return (
     <div
       className={`absolute ${selected ? 'outline-2 outline-primary' : ''}`}
       style={{ left: element.x, top: element.y, width: element.w, height: element.h }}
     >
-      <img src={`gs-image://file/${element.file}`} alt="" draggable={false} className="size-full rounded-sm" />
+      {missing ? (
+        <div className="grid size-full place-items-center overflow-hidden rounded-sm border border-dashed border-base-content/50 text-sm text-base-content/70">
+          {t('imageMissing')}
+        </div>
+      ) : (
+        <img src={`gs-image://file/${element.file}`} alt="" draggable={false} className="size-full rounded-sm" onError={() => setMissing(true)} />
+      )}
       {selected && (
         <span
           className="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-sm bg-primary"
@@ -242,11 +320,13 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
   const [view, setView] = useState([0, 0])
   const [bottom, setBottom] = useState(0)
   const [selectedId, setSelectedId] = useState('')
-  const [draft, setDraft] = useState<StrokeElement | null>(null)
+  const shapeKind = useApp((s) => s.shape)
+  const [draft, setDraft] = useState<StrokeElement | ShapeElement | null>(null)
 
   const elements = note.elements
   const images = elements.filter((e) => e.type === 'image')
-  const strokes = elements.filter((e) => e.type === 'stroke')
+  const strokes = elements.filter((e) => e.type === 'stroke' || e.type === 'shape')
+  const selectedShape = elements.find((e) => e.type === 'shape' && e.id === (active && tool === 'select' ? selectedId : '')) as ShapeElement | undefined
   const texts = elements.filter((e) => e.type === 'text')
   const selected = active && tool === 'select' ? selectedId : ''
 
@@ -290,7 +370,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     0,
     ...images.map((e) => e.x + e.w + 12),
     ...texts.map((e) => (e.w ? e.x + e.w + 12 : 0)),
-    ...strokes.map((e) => strokeExtent(e)[0])
+    ...strokes.map((e) => (e.type === 'stroke' ? strokeExtent(e)[0] : Math.max(e.from[0], e.to[0]) + e.size))
   )
   const width = Math.max(view[0] / zoom, right)
   // Leave room below the content to keep writing.
@@ -332,11 +412,48 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     )
   }
 
+  const drawShape = (e: PointerEvent): void => {
+    const at = (ev: { clientX: number; clientY: number }): [number, number] => {
+      const [x, y] = locate(ev)
+      return [Math.round(x), Math.round(y)]
+    }
+    const from = at(e)
+    const shape: ShapeElement = { id: newId(), type: 'shape', shape: shapeKind, color: penColor, size: PEN_SIZES[sizeIndex], from, to: from }
+    trackDrag(
+      e,
+      (_dx, _dy, ev) => {
+        shape.to = ev.shiftKey ? straighten(shapeKind, from, at(ev)) : at(ev)
+        setDraft({ ...shape })
+      },
+      (moved) => {
+        setDraft(null)
+        if (!moved) return
+        checkpoint(note.id)
+        setElements(note.id, (els) => [...els, shape])
+      }
+    )
+  }
+
+  /** Pulls one end of a line, or one corner. */
+  const reshape = (e: PointerEvent, shape: ShapeElement, end: 'from' | 'to'): void => {
+    e.stopPropagation()
+    const [x, y] = shape[end]
+    const fixed = shape[end === 'to' ? 'from' : 'to']
+    let started = false
+    trackDrag(e, (dx, dy, ev) => {
+      if (!started) checkpoint(note.id)
+      started = true
+      const free: [number, number] = [Math.round(x + dx / zoom), Math.round(y + dy / zoom)]
+      const point = ev.shiftKey ? straighten(shape.shape, fixed, free) : free
+      setElements(note.id, (els) => els.map((el) => (el.id === shape.id ? { ...shape, [end]: point } : el)))
+    })
+  }
+
   const erase = (e: PointerEvent): void => {
     let changed = false
     const eraseAt = (x: number, y: number): void => {
       const now = useApp.getState().data.notes.find((n) => n.id === note.id)?.elements ?? []
-      const kept = now.filter((el) => el.type !== 'stroke' || !touchesStroke(el, x, y, 6 / zoom))
+      const kept = now.filter((el) => (el.type !== 'stroke' && el.type !== 'shape') || !touchesLine(el, x, y, 6 / zoom))
       if (kept.length === now.length) return
       if (!changed) checkpoint(note.id)
       changed = true
@@ -356,7 +473,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     })
     return (
       text ??
-      strokes.findLast((e) => touchesStroke(e, x, y, 4 / zoom)) ??
+      strokes.findLast((e) => touchesLine(e, x, y, 4 / zoom)) ??
       images.findLast((e) => x >= e.x && y >= e.y && x <= e.x + e.w && y <= e.y + e.h)
     )
   }
@@ -396,6 +513,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     scroller.current?.focus({ preventScroll: true })
     if (tool === 'select') select(e)
     else if (tool === 'eraser') erase(e)
+    else if (tool === 'shape') drawShape(e)
     else draw(e, tool)
   }
 
@@ -451,7 +569,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     }
   }
 
-  const cursor = { select: 'default', text: 'text', pen: 'crosshair', marker: 'crosshair', eraser: 'cell' }[tool]
+  const cursor = { select: 'default', text: 'text', pen: 'crosshair', marker: 'crosshair', shape: 'crosshair', eraser: 'cell' }[tool]
 
   return (
     <div className={`flex flex-col ${active ? 'h-full' : ''}`} onPaste={onPaste} onKeyDown={onKeyDown}>
@@ -478,11 +596,24 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
               <Picture key={e.id} element={e} noteId={note.id} selected={e.id === selected} zoom={zoom} />
             ))}
             <svg className="pointer-events-none absolute inset-0 size-full overflow-visible">
-              {strokes.map((e) => (
-                <Stroke key={e.id} stroke={e} selected={e.id === selected} />
-              ))}
-              {draft && <Stroke stroke={draft} selected={false} />}
+              {[...strokes, ...(draft ? [draft] : [])].map((e) =>
+                e.type === 'stroke' ? (
+                  <Stroke key={e.id} stroke={e} selected={e.id === selected} />
+                ) : (
+                  <Shape key={e.id} shape={e} selected={e.id === selected} />
+                )
+              )}
             </svg>
+            {selectedShape &&
+              (['from', 'to'] as const).map((end) => (
+                <span
+                  key={end}
+                  className="absolute z-10 size-3 -translate-1/2 cursor-move rounded-full border-2 border-base-100 bg-primary"
+                  style={{ left: selectedShape[end][0], top: selectedShape[end][1] }}
+                  data-shape-end={end}
+                  onPointerDown={(e) => reshape(e, selectedShape, end)}
+                />
+              ))}
             {texts.map((e) => (
               <TextBox
                 key={e.id}
@@ -525,7 +656,8 @@ function Toolbar({
   const sizeIndex = useApp((s) => s.sizeIndex)
   const history = useApp((s) => s.history[noteId])
   const picker = useRef<HTMLInputElement>(null)
-  const drawing = tool === 'pen' || tool === 'marker'
+  const drawing = tool === 'pen' || tool === 'marker' || tool === 'shape'
+  const shape = useApp((s) => s.shape)
   const shown = drawing ? penColor : textColor
 
   /** Applies a color or size to the selection, as well as to what is drawn next. */
@@ -536,12 +668,12 @@ function Toolbar({
   }
   const pickColor = (value: string): void => {
     useApp.setState(drawing ? { penColor: value } : { textColor: value })
-    restyle((e) => (e.type === 'text' ? { ...e, color: value } : e.type === 'stroke' && value ? { ...e, color: value } : e))
+    restyle((e) => (e.type === 'text' ? { ...e, color: value } : (e.type === 'stroke' || e.type === 'shape') && value ? { ...e, color: value } : e))
   }
   const pickSize = (index: number): void => {
     useApp.setState({ sizeIndex: index })
     restyle((e) =>
-      e.type === 'text' ? { ...e, size: TEXT_SIZES[index] } : e.type === 'stroke' ? { ...e, size: PEN_SIZES[index] } : e
+      e.type === 'text' ? { ...e, size: TEXT_SIZES[index] } : e.type === 'stroke' || e.type === 'shape' ? { ...e, size: PEN_SIZES[index] } : e
     )
   }
 
@@ -549,7 +681,14 @@ function Toolbar({
 
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-base-300 py-1 pr-5 pl-2" role="toolbar">
-      <div className="flex">
+      <div className="relative flex">
+        {tool === 'shape' && (
+          <div className="panel absolute bottom-full left-24 z-20 mb-2 flex gap-0.5 p-1" style={{ '--panel-opacity': '100%' } as React.CSSProperties} role="group" aria-label={t('toolShape')} title={t('shapeHint')}>
+            {SHAPES.map((name) => (
+              <IconButton key={name} icon={SHAPE_ICONS[name]} label={t(`shape_${name}`)} pressed={shape === name} onClick={() => useApp.setState({ shape: name })} />
+            ))}
+          </div>
+        )}
         {TOOLS.map(({ tool: name, icon, label, shortcut }) => (
           <IconButton
             key={name}

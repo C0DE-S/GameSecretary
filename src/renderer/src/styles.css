@@ -89,6 +89,8 @@ body,
 body {
   background: transparent;
   font-family: var(--app-font);
+  /* Japanese lines break between phrases instead of inside words. */
+  word-break: auto-phrase;
 }
 
 .panel {
@@ -149,6 +151,7 @@ body {
   overflow: hidden;
   user-select: text;
   overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 ::-webkit-scrollbar {

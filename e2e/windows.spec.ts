@@ -57,13 +57,13 @@ test('a pinned note stays above the game while the game gets every key and click
   const note = page.locator('[data-widget=note]')
   await note.getByRole('button', { name: 'ゲーム中も表示' }).click()
   photograph('open')
-  const box = (await note.boundingBox())!
   const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor)
 
   pressHotkey('g')
   await expect(page.locator('[data-mode=passive]')).toBeAttached()
   await expect.poll(() => windowState(app)).toEqual({ visible: true, focusable: false, onTop: true })
   await page.waitForTimeout(500)
+  const box = (await note.boundingBox())!
   // What the monitor really shows: the note above the game, and the bare game beside it.
   const [onNote, beside] = photograph('playing', [
     [(box.x + box.width / 2) * scale, (box.y + box.height / 2) * scale],
@@ -105,7 +105,7 @@ test('closing the overlay gives the keyboard back without a click', async () => 
 test('a clickable pin takes clicks, and the rest still goes to the game', async () => {
   await page.getByRole('button', { name: '設定' }).click()
   await page.getByRole('tab', { name: '全般' }).click()
-  await page.getByLabel(/^ゲーム中に表示しているメモやToDoを操作する/).check()
+  await page.getByLabel(/^ゲーム中に表示しているものをマウスで操作する/).check()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-mode=passive]')).toBeAttached()
@@ -135,10 +135,10 @@ test('screenshots show the game without the overlay on it', async () => {
   await page.keyboard.insertText('写らないメモ')
   const note = page.locator('[data-widget=note]')
   await note.getByRole('button', { name: 'ゲーム中も表示' }).click()
-  const box = (await note.boundingBox())!
   pressHotkey('g')
   await expect.poll(async () => (await windowState(app)).focusable).toBe(false)
   await page.waitForTimeout(500)
+  const box = (await note.boundingBox())!
   pressHotkey('d')
   await expect.poll(() => readdirSync(join(dir, 'data', 'images')).length).toBe(1)
   await expect(page.locator('[data-board] img')).toHaveCount(1)

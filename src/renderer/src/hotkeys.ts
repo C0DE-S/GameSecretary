@@ -14,6 +14,20 @@ export function acceleratorFrom(e: {
   return [...modifiers, key].join('+')
 }
 
+/**
+ * Keys that Windows or nearly every program uses. A shortcut works everywhere, so taking Ctrl+C would
+ * stop copying in all of them.
+ */
+export function isReserved(accelerator: string): boolean {
+  return (
+    /^Control\+([A-Z0-9]|num\d|Tab|Home|End|PageUp|PageDown|Insert|Delete|Left|Right|Up|Down|[-=])$/.test(accelerator) ||
+    /^(Control\+)?Alt\+(Shift\+)?(Tab|F4|Space|Delete)$/.test(accelerator) ||
+    /^Alt\+(Left|Right)$/.test(accelerator) ||
+    /^Control\+(Shift\+Tab|F4)$/.test(accelerator) ||
+    /(^|\+)Super\+/.test(accelerator)
+  )
+}
+
 const NAMED: Record<string, string> = {
   Space: 'Space', Tab: 'Tab', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
   Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left',

@@ -60,6 +60,9 @@ export function lastReset({ every, hour, day }: Repeat, now: number): number {
 
 /** Unticks everything when the list is due to start over. Returns the same list when it is not. */
 export function startOver(list: TodoList, now: number): TodoList {
-  if (!list.repeat || list.resetAt >= lastReset(list.repeat, now)) return list
+  if (!list.repeat) return list
+  // The clock was ahead before. Without this, the list would wait for that wrong date.
+  if (list.resetAt > now) return { ...list, resetAt: now }
+  if (list.resetAt >= lastReset(list.repeat, now)) return list
   return { ...list, resetAt: now, items: list.items.map((i) => (i.done ? { ...i, done: false } : i)) }
 }

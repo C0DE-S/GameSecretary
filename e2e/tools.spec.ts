@@ -157,3 +157,99 @@ test('over the game, a window takes no more room than its contents', async () =>
   await setMode(page, 'active')
   expect((await list.boundingBox())!.height).toBe(open.height)
 })
+
+test('shapes are drawn, reshaped, moved, erased and undone', async () => {
+  await button('メモ').click()
+  await page.keyboard.insertText('図')
+  await page.locator('[data-tool=shape]').click()
+  await button('四角').click()
+  const board = (await page.locator('[data-board]').boundingBox())!
+  const drag = async (x1: number, y1: number, x2: number, y2: number): Promise<void> => {
+    await page.mouse.move(board.x + x1, board.y + y1)
+    await page.mouse.down()
+    await page.mouse.move(board.x + x2, board.y + y2, { steps: 6 })
+    await page.mouse.up()
+  }
+  const shape = () => saved()?.notes[0]?.elements.find((e) => e.type === 'shape')
+  await drag(60, 80, 200, 160)
+  await expect.poll(shape).toMatchObject({ shape: 'rect', from: [60, 80], to: [200, 160] })
+  // Shift makes the sides equal.
+  await page.keyboard.down('Shift')
+  await drag(250, 80, 300, 100)
+  await page.keyboard.up('Shift')
+  await expect.poll(() => saved()?.notes[0]?.elements.at(-1)).toMatchObject({ from: [250, 80], to: [300, 130] })
+  await page.locator('[data-tool=select]').click()
+  await page.mouse.click(board.x + 130, board.y + 80)
+  await drag(200, 160, 220, 200)
+  await expect.poll(shape).toMatchObject({ from: [60, 80], to: [220, 200] })
+  await drag(140, 80, 150, 90)
+  await expect.poll(shape).toMatchObject({ from: [70, 90], to: [230, 210] })
+  await page.locator('[data-tool=eraser]').click()
+  await page.mouse.click(board.x + 150, board.y + 90)
+  await expect(page.locator('[data-shape]')).toHaveCount(1)
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('[data-shape]')).toHaveCount(2)
+})
+
+test('panels stay within a small screen at the largest size', async () => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 640 }))
+  await expect.poll(() => page.evaluate(() => innerHeight)).toBe(640)
+  await button('設定').click()
+  await page.getByRole('combobox', { name: '表示サイズ' }).selectOption('1.5')
+  for (const side of ['bottom', 'top', 'left', 'right']) {
+    if ((await page.getByRole('region', { name: '設定' }).count()) === 0) await button('設定').click()
+    await page.getByRole('combobox', { name: 'メニューの位置' }).selectOption(side)
+    for (const name of ['設定', 'ノート']) {
+      const panel = page.getByRole('region', { name, exact: true })
+      if ((await panel.count()) === 0) await page.locator('[data-dock]').getByRole('button', { name: new RegExp(`^${name}`) }).click()
+      const box = (await panel.boundingBox())!
+      expect(box.x, `${name} ${side}`).toBeGreaterThanOrEqual(0)
+      expect(box.y, `${name} ${side}`).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width, `${name} ${side}`).toBeLessThanOrEqual(1024)
+      expect(box.y + box.height, `${name} ${side}`).toBeLessThanOrEqual(640)
+      await panel.getByRole('button', { name: '閉じる' }).click()
+    }
+  }
+})
+
+test('everything can be saved to one file and loaded again', async () => {
+  const path = join(dir, 'export.zip')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath })
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] })
+  }, path)
+  await button('メモ').click()
+  await page.keyboard.insertText('最初の内容')
+  await button('設定').click()
+  await page.getByRole('tab', { name: '全般' }).click()
+  await button('ファイルに保存').click()
+  await expect(page.getByText('ファイルに保存しました')).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await page.locator('textarea.note-text').fill('後で変えた内容')
+  await expect.poll(() => JSON.stringify(saved()?.notes)).toContain('後で変えた')
+  const load = async (): Promise<void> => {
+    await button('設定').click()
+    await page.getByRole('tab', { name: '全般' }).click()
+    await button('ファイルから読み込む').click()
+    await button('ファイルを選ぶ').click()
+  }
+  await load()
+  await expect(page.getByText('内容を入れ替えました')).toBeVisible()
+  await expect(page.locator('textarea.note-text')).toHaveValue('最初の内容')
+  await expect(page.locator('[data-mode=active]')).toBeVisible()
+
+  // What was there before is kept as a backup.
+  await button('設定').click()
+  await page.getByRole('tab', { name: '全般' }).click()
+  const backups = page.getByRole('combobox', { name: '自動バックアップから戻す' })
+  await backups.selectOption({ index: 1 })
+  await button('戻す').click()
+  await expect(page.locator('textarea.note-text')).toHaveValue('後で変えた内容')
+
+  // A wrong file changes nothing.
+  writeFileSync(path, 'これは違うファイル')
+  await load()
+  await expect(page.getByText('読み込めませんでした。今の内容は変わっていません。')).toBeVisible()
+  await expect(page.locator('textarea.note-text')).toHaveValue('後で変えた内容')
+})

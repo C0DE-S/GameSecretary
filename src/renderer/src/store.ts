@@ -12,6 +12,7 @@ import type {
   Notebook,
   NoteElement,
   Settings,
+  ShapeKind,
   Shot,
   Side,
   StrokeElement,
@@ -25,7 +26,7 @@ import type {
 import { translate, type Key } from './i18n'
 import { chime } from './sound'
 
-export type Tool = 'select' | 'text' | 'pen' | 'marker' | 'eraser'
+export type Tool = 'select' | 'text' | 'pen' | 'marker' | 'shape' | 'eraser'
 export type Panel = 'notebooks' | 'settings' | null
 
 export interface Toast {
@@ -60,6 +61,7 @@ interface AppStore {
   previewing: string
   failedHotkeys: HotkeyAction[]
   tool: Tool
+  shape: ShapeKind
   /** Text and drawing keep separate colors. An empty text color follows the theme. */
   textColor: string
   penColor: string
@@ -87,6 +89,7 @@ export const useApp = create<AppStore>(() => ({
   previewing: '',
   failedHotkeys: [],
   tool: 'text',
+  shape: 'arrow',
   textColor: '',
   penColor: '#ff5c5c',
   sizeIndex: 1,
@@ -185,7 +188,7 @@ export function deleteNotebook(id: string, name: string): void {
   const notes = before.notes.filter(gone)
   const todoLists = before.todoLists.filter(gone)
   const counters = before.counters.filter(gone)
-  const refs = new Set([...notes, ...todoLists].map((d) => d.id))
+  const refs = new Set([...notes, ...todoLists, ...counters].map((d) => d.id))
   const widgets = before.widgets.filter((w) => refs.has(w.refId))
   const notebook = before.notebooks.find((b) => b.id === id)
   if (!notebook) return
@@ -199,7 +202,8 @@ export function deleteNotebook(id: string, name: string): void {
     trash: [
       ...before.trash,
       ...notes.map((note) => trashed({ kind: 'note', note }, name)),
-      ...todoLists.map((list) => trashed({ kind: 'todo', list }, name))
+      ...todoLists.map((list) => trashed({ kind: 'todo', list }, name)),
+      ...counters.map((counter) => trashed({ kind: 'counter', counter }, name))
     ]
   })
   toast('deleted', {
@@ -214,7 +218,7 @@ export function deleteNotebook(id: string, name: string): void {
           notebooks: [...now.notebooks, notebook],
           notes: [...now.notes, ...notes.filter((n) => back.has(n.id))],
           todoLists: [...now.todoLists, ...todoLists.filter((l) => back.has(l.id))],
-          counters: [...now.counters, ...counters],
+          counters: [...now.counters, ...counters.filter((c) => back.has(c.id))],
           widgets: [...now.widgets, ...widgets.filter((w) => back.has(w.refId))],
           trash: now.trash.filter(({ document }) => !back.has(documentOf(document).id))
         })
@@ -415,6 +419,7 @@ export function contentBottom(elements: NoteElement[]): number {
   return elements.reduce((bottom, e) => {
     if (e.type === 'image') return Math.max(bottom, e.y + e.h)
     if (e.type === 'stroke') return Math.max(bottom, strokeExtent(e)[1])
+    if (e.type === 'shape') return Math.max(bottom, e.from[1] + e.size, e.to[1] + e.size)
     if (!e.text.trim()) return bottom
     const drawn = document.querySelector<HTMLElement>(`[data-text="${e.id}"]`)?.offsetHeight
     return Math.max(bottom, e.y + (drawn ?? e.text.split('\n').length * e.size * 1.55))
@@ -497,7 +502,7 @@ export function deleteCounter(id: string, name: string): void {
   const { counters } = get().data
   const index = counters.findIndex((c) => c.id === id)
   setData({ counters: counters.filter((c) => c.id !== id) })
-  const restore = (): void => setData({ counters: get().data.counters.toSpliced(index, 0, counters[index]) })
+  const restore = (): void => setData({ counters: get().data.counters.toSpliced(index, 0, back(counters[index])) })
   toast('deleted', { values: { name }, action: { key: 'undo', run: restore } })
 }
 
@@ -580,6 +585,18 @@ export function ring(id: string): void {
   window.gs.showBriefly(6000)
 }
 
+let wall = Date.now()
+let steady = performance.now()
+
+/** When the computer's clock is set back, running timers move with it, so that they keep running. */
+export function followClock(): void {
+  const jump = Date.now() - wall - (performance.now() - steady)
+  wall = Date.now()
+  steady = performance.now()
+  if (jump > -2000 || !get().data.timers.some((x) => x.startedAt)) return
+  setData({ timers: get().data.timers.map((x) => (x.startedAt ? { ...x, startedAt: x.startedAt + jump } : x)) })
+}
+
 /** Unticks the daily and weekly lists that are due. */
 export function startListsOver(): void {
   const { todoLists } = get().data
@@ -591,7 +608,8 @@ export function startListsOver(): void {
 
 const KEEP_TRASH_MS = 30 * 24 * 60 * 60 * 1000
 
-export const documentOf = (d: Trashed['document']): Note | TodoList => (d.kind === 'note' ? d.note : d.list)
+export const documentOf = (d: Trashed['document']): Note | TodoList | Counter =>
+  d.kind === 'note' ? d.note : d.kind === 'todo' ? d.list : d.counter
 const trashed = (document: Trashed['document'], notebook: string): Trashed => ({ deletedAt: Date.now(), notebook, document })
 
 /** Nothing on it yet, or not any more. */
@@ -623,17 +641,20 @@ export function deleteDocument(kind: 'note' | 'todo', id: string, name: string):
   })
 }
 
-/** Takes a note or list out of the trash. Its notebook may be gone by now, and then it is shared. */
+/** The notebook of something restored may be gone by now, and then it is shared. */
+const back = <T extends { notebookId: string }>(d: T): T =>
+  get().data.notebooks.some((b) => b.id === d.notebookId) ? d : { ...d, notebookId: '' }
+
+/** Takes something out of the trash. */
 export function restoreDocument(id: string): boolean {
   const now = get().data
   const entry = now.trash.find(({ document }) => documentOf(document).id === id)
   if (!entry) return false
-  const back = <T extends { notebookId: string }>(d: T): T =>
-    now.notebooks.some((b) => b.id === d.notebookId) ? d : { ...d, notebookId: '' }
   const { document } = entry
   setData({
     notes: document.kind === 'note' ? [...now.notes, back(document.note)] : now.notes,
     todoLists: document.kind === 'todo' ? [...now.todoLists, back(document.list)] : now.todoLists,
+    counters: document.kind === 'counter' ? [...now.counters, back(document.counter)] : now.counters,
     trash: now.trash.filter((x) => x !== entry)
   })
   return true
@@ -644,10 +665,15 @@ export function emptyTrash(id?: string): void {
   setData({ trash: id ? get().data.trash.filter(({ document }) => documentOf(document).id !== id) : [] })
 }
 
-export function removeOldTrash(): void {
-  const { trash } = get().data
-  const kept = trash.filter((x) => Date.now() - x.deletedAt < KEEP_TRASH_MS)
-  if (kept.length < trash.length) setData({ trash: kept })
+/** Once at the start. */
+export function tidyUp(): void {
+  const { trash, timers } = get().data
+  const now = Date.now()
+  setData({
+    trash: trash.filter((x) => now - x.deletedAt < KEEP_TRASH_MS),
+    // The clock may have been set back in the meantime.
+    timers: timers.map((x) => (x.startedAt > now ? { ...x, startedAt: now } : x))
+  })
 }
 
 // ---- Settings -------------------------------------------------------------
@@ -662,10 +688,15 @@ export function updateSettings(patch: Partial<Settings>): void {
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let failed = false
+/** When the oldest change waiting to be saved was made. */
+let waitingSince = 0
+const SAVE_DELAY_MS = 400
+const MAX_WAIT_MS = 3000
 
 export async function saveNow(): Promise<void> {
   clearTimeout(timer)
   timer = undefined
+  waitingSince = 0
   const ok = await window.gs.save(get().data)
   if (!ok && !failed) toast('errorSave', { error: true })
   failed = !ok
@@ -675,6 +706,10 @@ export function startSaving(): void {
   useApp.subscribe((s, before) => {
     if (s.data === before.data) return
     clearTimeout(timer)
-    timer = setTimeout(() => void saveNow(), 400)
+    // The main process rings the timers, so it has to know about them at once.
+    if (s.data.timers !== before.data.timers) return void saveNow()
+    waitingSince ||= Date.now()
+    // After a pause in typing, but also every few seconds without one.
+    timer = setTimeout(() => void saveNow(), Math.min(SAVE_DELAY_MS, Math.max(0, waitingSince + MAX_WAIT_MS - Date.now())))
   })
 }

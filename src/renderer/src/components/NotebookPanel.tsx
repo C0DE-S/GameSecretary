@@ -1,8 +1,9 @@
-import { BookOpen, FolderInput, Gamepad2, ListTodo, Plus, RotateCcw, Search, StickyNote, Trash2, X } from 'lucide-react'
+import { BookOpen, FolderInput, Gamepad2, ListTodo, Plus, RotateCcw, Search, StickyNote, Tally5, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { Notebook } from '../../../shared/types'
 import { useT } from '../i18n'
 import {
+  counterName,
   createNote,
   createNotebook,
   createTodoList,
@@ -90,8 +91,8 @@ export function NotebookPanel(): ReactNode {
   )
 
   return (
-    <section className="panel flex h-[min(30rem,66vh)] w-[46rem] max-w-[94vw]" style={{ '--panel-opacity': '100%' } as React.CSSProperties} aria-label={t('notebook')}>
-      <div className="flex w-56 flex-none flex-col border-r border-base-300 p-2">
+    <section className="panel flex h-[min(30rem,66vh)] min-h-0 w-[46rem] max-w-[94vw] min-w-0" style={{ '--panel-opacity': '100%' } as React.CSSProperties} aria-label={t('notebook')}>
+      <div className="flex w-56 max-w-2/5 flex-none flex-col border-r border-base-300 p-2">
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {tab('', t('shared'), false)}
           {listed.map((b) => tab(b.id, nameOf(b), game !== null && b.games.includes(game.key)))}
@@ -269,9 +270,12 @@ function Trash(): ReactNode {
       <p className="px-2 pt-3 pb-1 text-sm text-base-content/70">{t('trashHint')}</p>
       <ul className="min-h-0 flex-1 overflow-y-auto py-1">
         {trash.toReversed().map(({ document, deletedAt, notebook }) => {
-          const { id, title } = documentOf(document)
-          const name = document.kind === 'note' ? noteTitle(document.note) || t('untitledNote') : title.trim() || t('untitledTodo')
-          const Icon = document.kind === 'note' ? StickyNote : ListTodo
+          const { id } = documentOf(document)
+          const name =
+            document.kind === 'note' ? noteTitle(document.note) || t('untitledNote')
+            : document.kind === 'todo' ? document.list.title.trim() || t('untitledTodo')
+            : counterName(document.counter)
+          const Icon = { note: StickyNote, todo: ListTodo, counter: Tally5 }[document.kind]
           return (
             <li key={id} className="flex items-center gap-1 rounded-field px-2 py-0.5 hover:bg-base-content/10" data-trashed>
               <Icon size="1.1em" className="mr-1 flex-none opacity-70" />

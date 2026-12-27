@@ -2,11 +2,11 @@ import { X } from 'lucide-react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { DEFAULT_HOTKEYS, SCALES, defaultSettings, normalizeSettings } from '../../../shared/state'
 import { HOTKEY_ACTIONS, MENU_ITEMS, type HotkeyAction, type MenuItem, type Settings, type ThemeOverrides } from '../../../shared/types'
-import { acceleratorFrom, hotkeyLabel } from '../hotkeys'
+import { acceleratorFrom, hotkeyLabel, isReserved } from '../hotkeys'
 import { useT, type Key } from '../i18n'
-import { toast, updateSettings, useApp } from '../store'
+import { saveNow, toast, updateSettings, useApp } from '../store'
 import { chime } from '../sound'
-import { DARK_THEMES, LIGHT_THEMES, THEMES, pickLook } from '../theme'
+import { DARK_THEMES, LIGHT_THEMES, THEMES, isReadable, pickLook } from '../theme'
 import { IconButton, TransparencySlider } from './common'
 
 const TABS = ['tabLook', 'tabKeys', 'tabGeneral'] as const
@@ -17,7 +17,7 @@ export function SettingsPanel(): ReactNode {
   const [tab, setTab] = useState<(typeof TABS)[number]>('tabLook')
   return (
     <section
-      className="panel flex h-[min(42rem,80vh)] w-[34rem] max-w-[94vw] flex-col"
+      className="panel flex h-[min(42rem,80vh)] min-h-0 w-[34rem] max-w-[94vw] min-w-0 flex-col"
       // Solid for reading, except while the transparency is being tried out.
       style={previewing ? undefined : ({ '--panel-opacity': '100%' } as React.CSSProperties)}
       aria-label={t('settings')}
@@ -106,6 +106,74 @@ const ITEM_NAMES: Record<MenuItem, Key> = {
   clock: 'clock'
 }
 
+/** "2026-12-28_153000.json" as a date in the user's language. */
+function backupDate(name: string, lang: string): string {
+  const [, day, h, m] = /^(\d{4}-\d\d-\d\d)(?:_(\d\d)(\d\d))?/.exec(name) ?? []
+  const date = new Date(`${day}T${h ?? '00'}:${m ?? '00'}`)
+  return new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: h ? 'short' : undefined }).format(date)
+}
+
+function Backup(): ReactNode {
+  const t = useT()
+  const lang = useApp((s) => s.data.settings.lang)
+  const [names, setNames] = useState<string[]>([])
+  /** What is waiting for a yes: a backup by name, or a file still to be chosen. */
+  const [asking, setAsking] = useState<string | null>(null)
+  useEffect(() => void window.gs.listBackups().then(setNames), [])
+
+  const exportData = async (): Promise<void> => {
+    await saveNow()
+    const done = await window.gs.exportData()
+    if (done !== null) toast(done ? 'exported' : 'errorExport', { error: !done })
+  }
+  const replace = async (name: string): Promise<void> => {
+    setAsking(null)
+    await saveNow()
+    const done = await (name ? window.gs.restoreBackup(name) : window.gs.importData())
+    if (done === false) toast('errorImport', { error: true })
+  }
+
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-1 font-semibold">{t('backup')}</legend>
+      <p className="text-sm text-base-content/70">{t('backupHint')}</p>
+      {asking === null ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-sm" onClick={() => void exportData()}>
+            {t('exportData')}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setAsking('')}>
+            {t('importData')}
+          </button>
+          {names.length > 0 && (
+            <select className="select select-sm w-auto" aria-label={t('restoreBackup')} value="" onChange={(e) => setAsking(e.target.value)}>
+              <option value="">{t('restoreBackup')}</option>
+              {names.map((name) => (
+                <option key={name} value={name}>
+                  {backupDate(name, lang)}
+                </option>
+              ))}
+            </select>
+          )}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.gs.openDataFolder()}>
+            {t('dataFolder')}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2" role="alertdialog" aria-label={t('backup')}>
+          <p className="w-full">{asking ? t('confirmRestore', { date: backupDate(asking, lang) }) : t('confirmImport')}</p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void replace(asking)}>
+            {t(asking ? 'replaceData' : 'chooseFile')}
+          </button>
+          <button type="button" autoFocus className="btn btn-sm" onClick={() => setAsking(null)}>
+            {t('cancel')}
+          </button>
+        </div>
+      )}
+    </fieldset>
+  )
+}
+
 const percent = (n: number): string => `${Math.round(n * 100)}%`
 
 function MenuItems(): ReactNode {
@@ -165,6 +233,14 @@ function Look(): ReactNode {
 
   return (
     <>
+      {!isReadable(settings) && (
+        <div className="flex items-center gap-3 rounded-md p-2" style={{ background: '#ffffff', color: '#111111' }} role="alert">
+          <span className="flex-1">{t('unreadable')}</span>
+          <button type="button" className="btn btn-sm" style={{ background: '#111111', color: '#ffffff' }} onClick={() => override({ base: '', content: '' })}>
+            {t('followTheme')}
+          </button>
+        </div>
+      )}
       <div className="space-y-3">
         <Choice
           label={t('font')}
@@ -263,7 +339,13 @@ function Look(): ReactNode {
             }}
           />
         </label>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => updateSettings(pickLook(defaultSettings(settings.lang)))}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          // Fixed colors: this is the way out when the chosen ones cannot be read.
+          style={{ background: '#ffffff', color: '#111111', borderColor: '#888888' }}
+          onClick={() => updateSettings(pickLook(defaultSettings(settings.lang)))}
+        >
           {t('resetLook')}
         </button>
       </div>
@@ -276,8 +358,10 @@ function Hotkeys(): ReactNode {
   const hotkeys = useApp((s) => s.data.settings.hotkeys)
   const failed = useApp((s) => s.failedHotkeys)
   const [recording, setRecording] = useState<HotkeyAction | null>(null)
+  const [refused, setRefused] = useState('')
 
   useEffect(() => {
+    setRefused('')
     if (!recording) return
     window.gs.suspendHotkeys(true)
     const onKey = (e: KeyboardEvent): void => {
@@ -286,6 +370,8 @@ function Hotkeys(): ReactNode {
       if (e.code === 'Escape') return setRecording(null)
       const accelerator = acceleratorFrom(e)
       if (!accelerator) return
+      setRefused(isReserved(accelerator) ? accelerator : '')
+      if (isReserved(accelerator)) return
       setRecording(null)
       updateSettings({ hotkeys: { ...useApp.getState().data.settings.hotkeys, [recording]: accelerator } })
     }
@@ -302,7 +388,7 @@ function Hotkeys(): ReactNode {
         {HOTKEY_ACTIONS.map((action) => {
           const value = hotkeys[action]
           const duplicate = value && HOTKEY_ACTIONS.some((a) => a !== action && hotkeys[a] === value)
-          const problem = duplicate ? t('hkDuplicate') : failed.includes(action) ? t('hkFailed') : ''
+          const problem = refused && recording === action ? t('hkReserved', { keys: hotkeyLabel(refused) }) : duplicate ? t('hkDuplicate') : failed.includes(action) ? t('hkFailed') : ''
           return (
             <div key={action} className="flex items-center gap-2">
               <span className="flex-1">
@@ -360,9 +446,7 @@ function General(): ReactNode {
           chime(volume)
         }}
       />
-      <button type="button" className="btn btn-sm" onClick={() => window.gs.openDataFolder()}>
-        {t('dataFolder')}
-      </button>
+      <Backup />
       <div className="flex items-center gap-4 border-t border-base-300 pt-4">
         <p className="flex-1 text-sm text-base-content/70">{t('quitHint')}</p>
         <button type="button" className="btn btn-sm" onClick={() => window.gs.quit()}>
