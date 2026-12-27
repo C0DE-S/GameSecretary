@@ -65,7 +65,9 @@ export function textRight(surface: HTMLElement): number {
 export async function noteImage(note: Note, width: number, height: number): Promise<{ image: Blob; scale: number }> {
   const [w, h] = [Math.ceil(width + MARGIN), Math.ceil(height + MARGIN)]
   const scale = Math.min(SCALE, MAX_SIDE / w, MAX_SIDE / h, Math.sqrt(MAX_PIXELS / (w * h)))
-  const canvas = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(w * scale)
+  canvas.height = Math.round(h * scale)
   const context = canvas.getContext('2d')!
   context.scale(scale, scale)
   context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--color-base-100') || '#1d232a'
@@ -99,5 +101,7 @@ export async function noteImage(note: Note, width: number, height: number): Prom
     context.fillStyle = color
     for (const line of lines) context.fillText(line.text, line.x, line.y + ascent)
   }
-  return { image: await canvas.convertToBlob(), scale }
+  // toBlob waits until the page has nothing else to do, which can take many seconds.
+  const png = atob(canvas.toDataURL('image/png').split(',')[1])
+  return { image: new Blob([Uint8Array.from(png, (char) => char.charCodeAt(0))], { type: 'image/png' }), scale }
 }
