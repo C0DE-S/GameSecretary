@@ -1,0 +1,376 @@
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import {
+  BrowserWindow,
+  Menu,
+  Tray,
+  app,
+  desktopCapturer,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  protocol,
+  screen,
+  session,
+  shell,
+  type Display,
+  type NativeImage
+} from 'electron'
+import trayIcon from '../../build/icon.png?asset'
+import { IMAGE_FILE, normalizeSettings, normalizeState } from '../shared/state'
+import {
+  HOTKEY_ACTIONS,
+  type AppState,
+  type CropRect,
+  type HotkeyAction,
+  type ImageRef,
+  type Lang,
+  type Mode,
+  type OverlayEvent,
+  type Settings
+} from '../shared/types'
+import { Storage } from './storage'
+
+const MAX_IMAGE_BYTES = 60 * 1024 * 1024
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+app.commandLine.appendSwitch('disable-component-update')
+if (process.env.GS_DATA_DIR) app.setPath('userData', process.env.GS_DATA_DIR)
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'gs-image', privileges: { standard: true, secure: true } }])
+
+let win: BrowserWindow
+let tray: Tray | undefined
+let storage: Storage
+let state: AppState
+let recovered = false
+let failedHotkeys: HotkeyAction[] = []
+
+let mode: Mode = 'passive'
+let pinsVisible = true
+let shot: { id: string; image: NativeImage; preview: Buffer } | undefined
+let capturing = false
+let quitting = false
+
+const send = (event: OverlayEvent): void => win.webContents.send('event', event)
+
+// ---- Window modes -------------------------------------------------------
+
+function targetDisplay(): Display {
+  return state.settings.display === 'primary'
+    ? screen.getPrimaryDisplay()
+    : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+}
+
+function raise(): void {
+  win.setAlwaysOnTop(true, 'screen-saver')
+  win.setSkipTaskbar(true)
+}
+
+let renderToken = 0
+let onRendered: ((hasPins: boolean) => void) | undefined
+
+/** Switches the page and waits until it has painted, so no stale frame is shown. */
+function renderMode(next: Mode): Promise<boolean> {
+  mode = next
+  const token = ++renderToken
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finish(state.widgets.some((w) => w.pinned)), 200)
+    const finish = (hasPins: boolean): void => {
+      clearTimeout(timer)
+      resolve(hasPins)
+    }
+    onRendered = finish
+    send({ type: 'mode', mode: next, pinsVisible, token })
+  })
+}
+
+async function activate(display = targetDisplay()): Promise<void> {
+  const rendered = renderMode('active')
+  win.setIgnoreMouseEvents(false)
+  win.setFocusable(true)
+  win.setBounds(display.bounds)
+  raise()
+  win.show()
+  win.focus()
+  await rendered
+}
+
+async function deactivate(): Promise<void> {
+  const token = renderToken + 1
+  const hasPins = await renderMode('passive')
+  if (token !== renderToken) return
+  // Hiding the focused window is what hands the keyboard back to the game.
+  win.hide()
+  win.setFocusable(false)
+  if (!hasPins || !pinsVisible) return
+  win.setIgnoreMouseEvents(true, { forward: state.settings.clickablePins })
+  raise()
+  win.showInactive()
+}
+
+const setMode = (next: Mode): Promise<void> => (next === 'active' ? activate() : deactivate())
+
+// ---- Screenshots --------------------------------------------------------
+
+async function grabScreen(display: Display): Promise<NativeImage> {
+  const visible = win.isVisible()
+  if (visible) {
+    // Opacity keeps focus where it is, but only works on Windows and macOS.
+    if (process.platform === 'linux') win.hide()
+    else win.setOpacity(0)
+    await wait(80)
+  }
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: {
+        width: Math.round(display.bounds.width * display.scaleFactor),
+        height: Math.round(display.bounds.height * display.scaleFactor)
+      }
+    })
+    const source =
+      sources.find((s) => s.display_id === String(display.id)) ?? (sources.length === 1 ? sources[0] : undefined)
+    if (!source || source.thumbnail.isEmpty()) throw new Error('No screen image')
+    return source.thumbnail
+  } finally {
+    if (visible) {
+      if (process.platform === 'linux') win.showInactive()
+      else win.setOpacity(1)
+    }
+  }
+}
+
+async function capture(kind: 'region' | 'instant'): Promise<void> {
+  if (capturing) return
+  capturing = true
+  try {
+    const display =
+      mode === 'active' ? screen.getDisplayMatching(win.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const image = await grabScreen(display)
+    if (kind === 'instant') {
+      send({ type: 'image', image: await storeImage(image) })
+      return
+    }
+    shot = { id: randomUUID(), image, preview: image.toJPEG(92) }
+    send({ type: 'shot', shot: { id: shot.id, url: `gs-image://shot/${shot.id}`, ...image.getSize() } })
+    await activate(display)
+  } catch (error) {
+    console.error('Screenshot failed', error)
+    send({ type: 'error', code: 'capture' })
+  } finally {
+    capturing = false
+  }
+}
+
+async function storeImage(image: NativeImage): Promise<ImageRef> {
+  return { file: await storage.saveImage(image.toPNG()), ...image.getSize() }
+}
+
+function serveImages(): void {
+  protocol.handle('gs-image', async (request) => {
+    const url = new URL(request.url)
+    const name = url.pathname.slice(1)
+    if (url.host === 'shot' && shot?.id === name) {
+      return new Response(new Uint8Array(shot.preview), { headers: { 'content-type': 'image/jpeg' } })
+    }
+    if (url.host === 'file' && IMAGE_FILE.test(name)) {
+      try {
+        const data = await readFile(join(storage.imageDir, name))
+        return new Response(new Uint8Array(data), { headers: { 'content-type': 'image/png' } })
+      } catch {
+        // Falls through to 404.
+      }
+    }
+    return new Response(null, { status: 404 })
+  })
+}
+
+// ---- Hotkeys and tray ---------------------------------------------------
+
+const hotkeyHandlers: Record<HotkeyAction, () => void> = {
+  toggle: () => void setMode(mode === 'active' ? 'passive' : 'active'),
+  captureRegion: () => void capture('region'),
+  captureInstant: () => void capture('instant'),
+  newNote: () => void activate().then(() => send({ type: 'newNote' })),
+  togglePins: () => {
+    pinsVisible = !pinsVisible
+    if (mode === 'passive') void deactivate()
+  }
+}
+
+function registerHotkeys(): void {
+  globalShortcut.unregisterAll()
+  failedHotkeys = HOTKEY_ACTIONS.filter((action) => {
+    const accelerator = state.settings.hotkeys[action]
+    if (!accelerator) return false
+    try {
+      return !globalShortcut.register(accelerator, hotkeyHandlers[action])
+    } catch {
+      return true
+    }
+  })
+}
+
+function updateTray(): void {
+  if (!tray) {
+    tray = new Tray(nativeImage.createFromPath(trayIcon).resize({ width: 32, height: 32 }))
+    tray.setToolTip('GameSecretary')
+    tray.on('click', hotkeyHandlers.toggle)
+  }
+  const ja = state.settings.lang === 'ja'
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: ja ? 'オーバーレイを開く' : 'Open overlay', click: () => void activate() },
+      { type: 'separator' },
+      { label: ja ? '終了' : 'Quit', click: () => app.quit() }
+    ])
+  )
+}
+
+function applySettings(settings: Settings): void {
+  const loginChanged = settings.openAtLogin !== state.settings.openAtLogin
+  state = { ...state, settings }
+  registerHotkeys()
+  updateTray()
+  if (loginChanged && app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: settings.openAtLogin, args: ['--hidden'] })
+  }
+}
+
+// ---- Messages from the page ---------------------------------------------
+
+function registerIpc(): void {
+  const lang = (): Lang => state.settings.lang
+
+  ipcMain.handle('bootstrap', () => ({ state, failedHotkeys, version: app.getVersion(), recovered }))
+  ipcMain.handle('save', (_e, next: unknown) => {
+    state = normalizeState(next, lang())
+    try {
+      storage.save(state)
+      return true
+    } catch (error) {
+      console.error('Saving failed', error)
+      return false
+    }
+  })
+  ipcMain.handle('applySettings', (_e, next: unknown) => {
+    applySettings(normalizeSettings(next, lang()))
+    return failedHotkeys
+  })
+  ipcMain.on('suspendHotkeys', (_e, suspended: boolean) => {
+    if (suspended) globalShortcut.unregisterAll()
+    else registerHotkeys()
+  })
+  ipcMain.on('setMode', (_e, next: Mode) => void setMode(next === 'active' ? 'active' : 'passive'))
+  ipcMain.on('modeRendered', (_e, token: number, hasPins: boolean) => {
+    if (token === renderToken) onRendered?.(hasPins)
+  })
+  ipcMain.on('setClickThrough', (_e, through: boolean) => {
+    if (mode === 'passive' && state.settings.clickablePins) win.setIgnoreMouseEvents(through, { forward: true })
+  })
+  ipcMain.on('capture', () => void capture('region'))
+  ipcMain.handle('cropShot', async (_e, id: string, rect: CropRect) => {
+    if (shot?.id !== id) return null
+    const { width, height } = shot.image.getSize()
+    const x = Math.min(width - 1, Math.max(0, Math.round(rect.x * width)))
+    const y = Math.min(height - 1, Math.max(0, Math.round(rect.y * height)))
+    const image = shot.image.crop({
+      x,
+      y,
+      width: Math.min(width - x, Math.max(1, Math.round(rect.w * width))),
+      height: Math.min(height - y, Math.max(1, Math.round(rect.h * height)))
+    })
+    shot = undefined
+    return storeImage(image)
+  })
+  ipcMain.on('discardShot', () => (shot = undefined))
+  ipcMain.handle('saveImage', async (_e, data: ArrayBuffer) => {
+    if (data.byteLength > MAX_IMAGE_BYTES) return null
+    const image = nativeImage.createFromBuffer(Buffer.from(data))
+    return image.isEmpty() ? null : storeImage(image)
+  })
+  ipcMain.on('openDataFolder', () => {
+    void deactivate().then(() => shell.openPath(storage.dir))
+  })
+  ipcMain.on('quit', () => app.quit())
+  ipcMain.on('flushed', () => {
+    quitting = true
+    app.quit()
+  })
+}
+
+function createWindow(): Promise<void> {
+  win = new BrowserWindow({
+    ...targetDisplay().bounds,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    title: 'GameSecretary',
+    icon: trayIcon,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.webContents.on('render-process-gone', () => win.webContents.reload())
+  win.on('close', (e) => {
+    // Alt+F4 closes the overlay, not the app.
+    if (quitting) return
+    e.preventDefault()
+    void deactivate()
+  })
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  return devUrl && !app.isPackaged ? win.loadURL(devUrl) : win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => void activate())
+  app.on('before-quit', (e) => {
+    if (quitting || !win || win.isDestroyed()) return
+    // Let the page hand over unsaved changes first.
+    e.preventDefault()
+    send({ type: 'flush' })
+    setTimeout(() => {
+      quitting = true
+      app.quit()
+    }, 1500)
+  })
+  app.on('will-quit', () => globalShortcut.unregisterAll())
+
+  void app.whenReady().then(async () => {
+    app.setAppUserModelId('io.github.c0de-s.gamesecretary')
+    Menu.setApplicationMenu(null)
+    storage = new Storage(app.getPath('userData'))
+    const loaded = storage.load(app.getLocale().startsWith('ja') ? 'ja' : 'en')
+    state = loaded.state
+    recovered = loaded.recovered
+    if (!recovered) void storage.removeUnusedImages(state).catch(console.error)
+    // Otherwise Chromium downloads dictionaries from the internet.
+    session.defaultSession.setSpellCheckerEnabled(false)
+    serveImages()
+    registerIpc()
+    registerHotkeys()
+    updateTray()
+    await createWindow()
+    screen.on('display-metrics-changed', () => {
+      if (win.isVisible()) win.setBounds(screen.getDisplayMatching(win.getBounds()).bounds)
+    })
+    await setMode(process.argv.includes('--hidden') ? 'passive' : 'active')
+  })
+}

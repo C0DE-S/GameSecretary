@@ -1,0 +1,202 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import type { AppState } from '../src/shared/types'
+import { launchApp, newDataDir, pressHotkey, setMode, windowState } from './helpers'
+
+let app: ElectronApplication
+let page: Page
+let dir: string
+
+async function launch(): Promise<void> {
+  ;({ app, page } = await launchApp(dir))
+}
+
+const dataFile = (): string => join(dir, 'data.json')
+const saved = (): AppState => JSON.parse(readFileSync(dataFile(), 'utf8')) as AppState
+const button = (name: string | RegExp) => page.getByRole('button', { name })
+const drag = async (from: [number, number], to: [number, number], steps = 12): Promise<void> => {
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  await page.mouse.move(...to, { steps })
+  await page.mouse.up()
+}
+
+test.beforeEach(async () => {
+  dir = newDataDir()
+  await launch()
+  const start = button(/^(はじめる|Get started)$/)
+  await start.click()
+})
+test.afterEach(async () => {
+  await app.close()
+})
+
+test('types Japanese through an input method', async () => {
+  await button(/^(新しいメモ|New note)/).click()
+  const text = page.locator('textarea.note-text')
+  await expect(text).toBeFocused()
+  const cdp = await page.context().newCDPSession(page)
+  for (const step of ['ｂ', 'ぼ', 'ぼす', 'ボス']) {
+    await cdp.send('Input.imeSetComposition', { text: step, selectionStart: step.length, selectionEnd: step.length })
+  }
+  await cdp.send('Input.insertText', { text: 'ボス' })
+  await page.keyboard.press('Enter')
+  await cdp.send('Input.imeSetComposition', { text: 'じゃくてん', selectionStart: 5, selectionEnd: 5 })
+  await cdp.send('Input.insertText', { text: '弱点は炎' })
+  await expect(text).toHaveValue('ボス\n弱点は炎')
+  await expect.poll(() => existsSync(dataFile()) && JSON.stringify(saved().notes)).toContain('弱点は炎')
+})
+
+test('keeps a pinned note on screen during play, and only that', async () => {
+  await button(/^(新しいメモ|New note)/).click()
+  await page.keyboard.insertText('見ながら遊ぶメモ')
+  await page.locator('[data-widget=note]').getByRole('button', { name: /^(ピン留め|Pin)/ }).click()
+  await button(/^(電卓|Calculator)$/).click()
+
+  await setMode(page, 'passive')
+  await expect.poll(() => windowState(app)).toEqual({ visible: true, focusable: false, onTop: true })
+  await expect(page.locator('[data-widget]')).toHaveCount(1)
+  await expect(page.locator('textarea.note-text')).toHaveValue('見ながら遊ぶメモ')
+  await expect(page.getByRole('toolbar')).toHaveCount(0)
+
+  await setMode(page, 'active')
+  await page.locator('[data-widget=note]').getByRole('button', { name: /^(ピン留めを外す|Unpin)$/ }).click()
+  await setMode(page, 'passive')
+  // With nothing to show, the window must be gone so that it costs the game nothing.
+  await expect.poll(async () => (await windowState(app)).visible).toBe(false)
+})
+
+test('clips the screen into a note, draws on it, and undoes', async () => {
+  await button(/^(画面を切り取って|Clip the screen)/).click()
+  const layer = page.locator('[data-capture]')
+  await expect(layer).toBeVisible()
+  await expect.poll(() => layer.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100)
+  await drag([100, 100], [420, 300])
+  const image = page.locator('[data-board] img')
+  await expect(image).toBeVisible()
+  await expect.poll(() => image.evaluate((i: HTMLImageElement) => [i.naturalWidth > 0, i.naturalWidth / i.naturalHeight])).toEqual([
+    true,
+    expect.closeTo(1.6, 1)
+  ])
+
+  // The pen is ready right after a screenshot.
+  const box = (await page.locator('[data-board]').boundingBox())!
+  await drag([box.x + 40, box.y + 40], [box.x + 200, box.y + 120])
+  await drag([box.x + 40, box.y + 160], [box.x + 260, box.y + 160])
+  const strokes = page.locator('[data-board] svg path')
+  await expect(strokes).toHaveCount(2)
+  await page.keyboard.press('Control+z')
+  await expect(strokes).toHaveCount(1)
+  await page.keyboard.press('Control+y')
+  await expect(strokes).toHaveCount(2)
+
+  await page.locator('[data-tool=eraser]').click()
+  await drag([box.x + 120, box.y + 140], [box.x + 120, box.y + 180])
+  await expect(strokes).toHaveCount(1)
+
+  // Move the picture, then enlarge it.
+  await page.locator('[data-tool=select]').click()
+  await page.mouse.click(box.x + 300, box.y + 60)
+  const before = (await image.boundingBox())!
+  await drag([box.x + 300, box.y + 60], [box.x + 330, box.y + 90])
+  const moved = (await image.boundingBox())!
+  expect(moved.x - before.x).toBeCloseTo(30, 0)
+  const handle = (await page.locator('[data-image-resize]').boundingBox())!
+  await drag([handle.x + 5, handle.y + 5], [handle.x - 95, handle.y + 5])
+  expect((await image.boundingBox())!.width).toBeLessThan(moved.width + 1)
+  await page.keyboard.press('Delete')
+  await expect(image).toHaveCount(0)
+  await page.keyboard.press('Control+z')
+  await expect(image).toHaveCount(1)
+})
+
+test('hotkeys open, close and take a screenshot while the overlay is closed', async () => {
+  await setMode(page, 'passive')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(false)
+  pressHotkey('d')
+  await expect.poll(() => readdirSync(join(dir, 'images')).length).toBe(1)
+  // Taking it must not bring anything up over the game.
+  expect((await windowState(app)).visible).toBe(false)
+
+  pressHotkey('g')
+  await expect(page.locator('[data-mode=active]')).toBeVisible()
+  await expect(page.locator('[data-board] img')).toHaveCount(1)
+  pressHotkey('d')
+  await expect(page.locator('[data-board] img')).toHaveCount(2)
+  pressHotkey('g')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(false)
+})
+
+test('to-do list: add, tick, reorder, clear, undo', async () => {
+  await button(/^ToDo$|^To-do$/).click()
+  const field = page.getByPlaceholder(/やることを追加|Add a task/)
+  for (const item of ['木を集める', '剣を作る', '洞窟へ行く']) {
+    await field.fill(item)
+    await field.press('Enter')
+  }
+  const texts = () => page.locator('[data-item] textarea').evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value))
+  expect(await texts()).toEqual(['木を集める', '剣を作る', '洞窟へ行く'])
+  await page.locator('[data-item]').last().hover()
+  const grip = (await page.locator('[data-grip]').last().boundingBox())!
+  const first = (await page.locator('[data-item]').first().boundingBox())!
+  await drag([grip.x + 8, grip.y + 8], [grip.x + 8, first.y + 2])
+  expect(await texts()).toEqual(['洞窟へ行く', '木を集める', '剣を作る'])
+  await page.getByRole('checkbox', { name: '木を集める' }).check()
+  await button(/^(完了した項目を消す|Clear completed)$/).click()
+  expect(await texts()).toEqual(['洞窟へ行く', '剣を作る'])
+  await button(/^(元に戻す|Undo)$/).click()
+  expect(await texts()).toEqual(['洞窟へ行く', '木を集める', '剣を作る'])
+})
+
+test('calculator works by keyboard and by buttons', async () => {
+  await button(/^(電卓|Calculator)$/).click()
+  await page.keyboard.type('200+10%')
+  await page.keyboard.press('Enter')
+  const field = page.getByLabel(/^(計算式|Expression)$/)
+  await expect(field).toHaveValue('220')
+  for (const name of ['×', '3', '=']) await page.getByRole('button', { name, exact: true }).click()
+  await expect(field).toHaveValue('660')
+  await page.keyboard.type('+')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText(/^(計算できません|Can’t calculate that)$/)).toBeVisible()
+})
+
+test('changes theme, colors and hotkeys, and remembers them', async () => {
+  await button(/^(設定|Settings)$/).click()
+  await button('nord').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'nord')
+  await page.getByLabel(/^(アクセント|Accent)$/).fill('#ff8800')
+  const primary = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-primary'))
+  expect(await primary()).toBe('#ff8800')
+
+  await page.getByRole('tab', { name: /^(ホットキー|Hotkeys)$/ }).click()
+  await button(/^(開く・閉じる|Open or close)/).click()
+  await page.keyboard.press('Control+Alt+J')
+  await expect(button(/Ctrl \+ Alt \+ J/)).toBeVisible()
+  await expect.poll(() => app.evaluate(({ globalShortcut }) => ['Control+Alt+J', 'Control+Alt+G'].map((k) => globalShortcut.isRegistered(k)))).toEqual([true, false])
+
+  await app.close()
+  await launch()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'nord')
+  expect(await primary()).toBe('#ff8800')
+  expect(saved().settings.hotkeys.toggle).toBe('Control+Alt+J')
+})
+
+test('a deleted note can be brought back', async () => {
+  await button(/^(新しいメモ|New note)/).click()
+  await page.keyboard.insertText('大事なメモ')
+  await page.locator('[data-widget=note]').getByRole('button', { name: /^(削除|Delete)$/ }).click()
+  await expect(page.locator('[data-widget=note]')).toHaveCount(0)
+  await button(/^(元に戻す|Undo)$/).click()
+  await expect(page.locator('textarea.note-text')).toHaveValue('大事なメモ')
+})
+
+test('keeps unsaved typing when quitting at once', async () => {
+  await button(/^(新しいメモ|New note)/).click()
+  await page.keyboard.insertText('終了直前')
+  await page.evaluate(() => window.gs.quit())
+  await app.waitForEvent('close')
+  expect(JSON.stringify(saved().notes)).toContain('終了直前')
+  await launch()
+})

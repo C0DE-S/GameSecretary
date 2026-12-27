@@ -1,0 +1,74 @@
+import { mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { Storage } from '../src/main/storage'
+import { defaultState, normalizeState } from '../src/shared/state'
+import type { AppState } from '../src/shared/types'
+
+let dir: string
+let storage: Storage
+const withTodo = (title: string): AppState => ({
+  ...defaultState('ja'),
+  todoLists: [{ id: 't', title, items: [{ id: 'i', text: 'x', done: true }], updatedAt: 1 }]
+})
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'gs-'))
+  storage = new Storage(dir)
+})
+
+describe('Storage', () => {
+  it('starts empty and round-trips', () => {
+    expect(storage.load('ja')).toEqual({ state: defaultState('ja'), recovered: false })
+    storage.save(withTodo('a'))
+    expect(storage.load('ja')).toEqual({ state: withTodo('a'), recovered: false })
+  })
+
+  it('falls back to the backup and keeps the broken file', () => {
+    storage.save(withTodo('old'))
+    storage.save(withTodo('new'))
+    writeFileSync(join(dir, 'data.json'), '{"notes": [')
+    const { state, recovered } = storage.load('ja')
+    expect(recovered).toBe(true)
+    expect(state.todoLists[0].title).toBe('old')
+    const broken = readdirSync(dir).find((f) => f.startsWith('data.broken-'))
+    expect(readFileSync(join(dir, broken!), 'utf8')).toBe('{"notes": [')
+  })
+
+  it('removes only old images that no note uses', async () => {
+    const used = await storage.saveImage(Buffer.from('a'))
+    const unused = await storage.saveImage(Buffer.from('b'))
+    const recent = await storage.saveImage(Buffer.from('c'))
+    for (const f of [used, unused]) utimesSync(join(storage.imageDir, f), 0, 0)
+    const state = normalizeState(
+      { notes: [{ id: 'n', elements: [{ id: 'e', type: 'image', file: used, w: 10, h: 10 }] }] },
+      'ja'
+    )
+    await storage.removeUnusedImages(state)
+    expect(readdirSync(storage.imageDir).sort()).toEqual([used, recent].sort())
+  })
+})
+
+describe('normalizeState', () => {
+  it('drops damaged parts and keeps the rest', () => {
+    const state = normalizeState(
+      {
+        notes: [
+          { id: 'n', title: 5, elements: [null, { id: 'x', type: 'image', file: '../../etc/passwd' }, { id: 't', type: 'text', text: 'ok' }] },
+          'junk'
+        ],
+        widgets: [{ id: 'w', kind: 'note', refId: 'gone' }, { id: 'c', kind: 'calc', opacity: 9 }],
+        settings: { scale: 'big', theme: '"]{}', hotkeys: { toggle: 'F8' } }
+      },
+      'en'
+    )
+    expect(state.notes).toHaveLength(1)
+    expect(state.notes[0].elements.map((e) => e.id)).toEqual(['t'])
+    expect(state.widgets.map((w) => [w.id, w.opacity])).toEqual([['c', 1]])
+    expect(state.settings.scale).toBe(1)
+    expect(state.settings.theme).toBe('secretary-dark')
+    expect(state.settings.hotkeys.toggle).toBe('F8')
+    expect(state.settings.hotkeys.newNote).toBe('Control+Alt+N')
+  })
+})

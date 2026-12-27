@@ -1,0 +1,163 @@
+import { Pin, PinOff, Trash2, X } from 'lucide-react'
+import type { PointerEvent, ReactNode } from 'react'
+import type { Widget } from '../../../shared/types'
+import { trackDrag } from '../drag'
+import { useT } from '../i18n'
+import {
+  closeWidget,
+  deleteDocument,
+  focusWidget,
+  noteTitle,
+  updateNote,
+  updateTodoList,
+  updateWidget,
+  useApp
+} from '../store'
+import { Calculator } from './Calculator'
+import { IconButton } from './common'
+import { NoteBoard } from './NoteBoard'
+import { TodoPanel } from './TodoPanel'
+
+const MIN = { note: [300, 220], todo: [230, 200], calc: [250, 380] } as const
+const EDGE = 12
+const SNAP = 10
+
+/** Sticks to the screen edges when close to them. */
+function snap(position: number, size: number, screen: number): number {
+  if (Math.abs(position - EDGE) < SNAP) return EDGE
+  if (Math.abs(position + size - (screen - EDGE)) < SNAP) return screen - EDGE - size
+  return position
+}
+
+const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
+
+export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number; viewport: [number, number] }): ReactNode {
+  const t = useT()
+  const active = useApp((s) => s.mode === 'active')
+  const note = useApp((s) => (widget.kind === 'note' ? s.data.notes.find((n) => n.id === widget.refId) : undefined))
+  const list = useApp((s) => (widget.kind === 'todo' ? s.data.todoLists.find((l) => l.id === widget.refId) : undefined))
+  const [vw, vh] = viewport
+
+  // Only the drawing is limited to the screen. The saved place stays valid for a larger one.
+  const w = Math.min(widget.w, vw - 2 * EDGE)
+  const h = Math.min(widget.h, vh - 2 * EDGE)
+  const x = clamp(widget.x, 0, vw - w)
+  const y = clamp(widget.y, 0, vh - h)
+
+  const title = note?.title ?? list?.title ?? ''
+  const fallback = note
+    ? noteTitle(note) || t('untitledNote')
+    : widget.kind === 'todo'
+      ? t('untitledTodo')
+      : t('calc')
+
+  const startMove = (e: PointerEvent): void => {
+    if (e.button !== 0 || (e.target as Element).closest('button, input')) return
+    trackDrag(e, (dx, dy) =>
+      updateWidget(widget.id, {
+        x: clamp(snap(x + dx, w, vw), 0, vw - w),
+        y: clamp(snap(y + dy, h, vh), 0, vh - h)
+      })
+    )
+  }
+
+  const startResize = (e: PointerEvent, horizontal: boolean, vertical: boolean): void => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const [minW, minH] = MIN[widget.kind]
+    trackDrag(e, (dx, dy) =>
+      updateWidget(widget.id, {
+        x,
+        y,
+        w: horizontal ? clamp(w + dx, minW, vw - x) : w,
+        h: vertical ? clamp(h + dy, minH, vh - y) : h
+      })
+    )
+  }
+
+  const rename = (value: string): void => {
+    if (note) updateNote(note.id, { title: value })
+    if (list) updateTodoList(list.id, { title: value })
+  }
+
+  return (
+    <section
+      className="panel absolute flex flex-col overflow-hidden"
+      data-widget={widget.kind}
+      aria-label={title || fallback}
+      style={{ left: x, top: y, width: w, height: h, zIndex: z, opacity: active ? 1 : widget.opacity }}
+      onPointerDownCapture={() => active && focusWidget(widget.id)}
+    >
+      {active ? (
+        <header className="flex cursor-move items-center gap-0.5 py-1 pr-1 pl-3" onPointerDown={startMove}>
+          {widget.kind === 'calc' ? (
+            <span className="flex-1 truncate font-semibold">{fallback}</span>
+          ) : (
+            <span className="min-w-0 flex-1">
+              <input
+                className="field-sizing-content max-w-full min-w-16 rounded bg-transparent px-1 font-semibold text-ellipsis placeholder:text-base-content/70"
+                value={title}
+                placeholder={fallback}
+                aria-label={fallback}
+                onChange={(e) => rename(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+                }}
+              />
+            </span>
+          )}
+          {widget.pinned && (
+            <input
+              type="range"
+              className="range range-xs w-20 cursor-pointer"
+              min={0.2}
+              max={1}
+              step={0.05}
+              value={widget.opacity}
+              title={t('pinOpacity')}
+              aria-label={t('pinOpacity')}
+              onChange={(e) => updateWidget(widget.id, { opacity: Number(e.target.value) })}
+            />
+          )}
+          <IconButton
+            icon={widget.pinned ? PinOff : Pin}
+            label={t(widget.pinned ? 'unpin' : 'pin')}
+            pressed={widget.pinned}
+            onClick={() => updateWidget(widget.id, { pinned: !widget.pinned })}
+          />
+          {widget.kind !== 'calc' && (
+            <IconButton
+              icon={Trash2}
+              label={t('delete')}
+              onClick={() => deleteDocument(widget.kind as 'note' | 'todo', widget.refId, title || fallback)}
+            />
+          )}
+          <IconButton icon={X} label={t('close')} onClick={() => closeWidget(widget.id)} />
+        </header>
+      ) : (
+        <header className="truncate px-3 pt-2 pb-1 font-semibold">{title || fallback}</header>
+      )}
+      <div className="min-h-0 flex-1">
+        {note && <NoteBoard note={note} />}
+        {list && <TodoPanel list={list} />}
+        {widget.kind === 'calc' && <Calculator />}
+      </div>
+      {active && (
+        <>
+          <div className="absolute top-8 right-0 bottom-4 w-1.5 cursor-ew-resize" onPointerDown={(e) => startResize(e, true, false)} />
+          <div className="absolute right-4 bottom-0 left-0 h-1.5 cursor-ns-resize" onPointerDown={(e) => startResize(e, false, true)} />
+          <div
+            className="absolute right-0 bottom-0 size-4 cursor-nwse-resize"
+            title={t('resize')}
+            data-resize
+            onPointerDown={(e) => startResize(e, true, true)}
+          >
+            <svg viewBox="0 0 16 16" className="opacity-40">
+              <path d="M13 6 6 13M13 10l-3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}

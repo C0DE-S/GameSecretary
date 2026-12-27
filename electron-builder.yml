@@ -1,0 +1,17 @@
+appId: io.github.c0de-s.gamesecretary
+productName: GameSecretary
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+electronLanguages: [en-US, ja]
+win:
+  icon: build/icon.png
+  target: [nsis, zip]
+  artifactName: ${productName}-${version}-${arch}.${ext}
+nsis:
+  artifactName: ${productName}-${version}-setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true

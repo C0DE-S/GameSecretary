@@ -1,0 +1,67 @@
+import { createRoot } from 'react-dom/client'
+import { App } from './App'
+import { addImage, createNote, noteTitle, saveNow, startSaving, toast, useApp } from './store'
+import './styles.css'
+import { translate } from './i18n'
+import { applyTheme } from './theme'
+
+const { getState: get, setState: set } = useApp
+
+async function start(): Promise<void> {
+  // The first mode event can arrive while the page is still starting, so listen first.
+  const ready = window.gs.bootstrap()
+  window.gs.onEvent((event) => {
+    void ready.then(() => {
+      switch (event.type) {
+        case 'mode':
+          if (event.mode === 'passive') {
+            ;(document.activeElement as HTMLElement | null)?.blur()
+            set({ mode: 'passive', pinsVisible: event.pinsVisible, panel: null, shot: null })
+            window.gs.discardShot()
+            void saveNow()
+          } else set({ mode: 'active' })
+          // Two frames: one to draw, one to be sure it reached the screen.
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => window.gs.modeRendered(event.token, get().data.widgets.some((w) => w.pinned)))
+          )
+          break
+        case 'shot':
+          set({ shot: event.shot, panel: null })
+          break
+        case 'image': {
+          const id = addImage(event.image, get().currentNoteId)
+          const note = get().data.notes.find((n) => n.id === id)!
+          const name = noteTitle(note) || translate(get().data.settings.lang, 'untitledNote')
+          if (get().mode === 'active') toast('imageAdded', { values: { name } })
+          break
+        }
+        case 'newNote':
+          createNote()
+          break
+        case 'error':
+          toast(event.code === 'capture' ? 'errorCapture' : 'errorSave', { error: true })
+          break
+        case 'flush':
+          ;(document.activeElement as HTMLElement | null)?.blur()
+          void saveNow().finally(() => window.gs.flushed())
+          break
+      }
+    })
+  })
+
+  const { state, failedHotkeys, recovered } = await ready
+  const lastNote = state.widgets.findLast((w) => w.kind === 'note')
+  set({ data: state, failedHotkeys, currentNoteId: lastNote?.refId ?? '' })
+  applyTheme(state.settings)
+  useApp.subscribe((s, before) => {
+    if (s.data.settings !== before.data.settings) applyTheme(s.data.settings)
+  })
+  startSaving()
+  createRoot(document.getElementById('root')!).render(<App />)
+  if (recovered) toast('recovered', { error: true })
+  if (failedHotkeys.length) {
+    toast('hotkeysFailed', { error: true, action: { key: 'openSettings', run: () => set({ panel: 'settings' }) } })
+  }
+}
+
+void start()
