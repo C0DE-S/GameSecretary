@@ -292,14 +292,14 @@ test('a note can be copied as a picture', async () => {
 
 test('windows stick to each other', async () => {
   await button('電卓').click()
-  await button('タイマー').click()
   const box = async (kind: string) => (await page.locator(`[data-widget=${kind}]`).boundingBox())!
-  // Make room at the side, for small screens.
+  // On a small screen there is room beside it only at the left edge.
   const start = await box('calc')
   await page.mouse.move(start.x + 30, start.y + 12)
   await page.mouse.down()
-  await page.mouse.move(60, start.y + 12, { steps: 4 })
+  await page.mouse.move(0, start.y + 12, { steps: 8 })
   await page.mouse.up()
+  await button('タイマー').click()
   const [calc, timer] = [await box('calc'), await box('timer')]
   await page.mouse.move(timer.x + 30, timer.y + 12)
   await page.mouse.down()
