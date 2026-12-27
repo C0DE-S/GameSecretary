@@ -15,10 +15,12 @@ import {
 } from '../store'
 import { Calculator } from './Calculator'
 import { IconButton, TransparencySlider } from './common'
+import { CounterPanel } from './CounterPanel'
 import { NoteBoard } from './NoteBoard'
+import { TimerPanel } from './TimerPanel'
 import { TodoPanel } from './TodoPanel'
 
-const MIN = { note: [320, 220], todo: [290, 200], calc: [250, 380] } as const
+const MIN = { note: [320, 220], todo: [290, 200], calc: [250, 380], timer: [290, 180], counter: [290, 160] } as const
 const EDGE = 12
 const SNAP = 10
 
@@ -45,12 +47,14 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
   const x = clamp(widget.x, 0, vw - w)
   const y = clamp(widget.y, 0, vh - h)
 
+  const atBottom = y + h > vh - 2 * EDGE
+
   const title = note?.title ?? list?.title ?? ''
   const fallback = note
     ? noteTitle(note) || t('untitledNote')
     : widget.kind === 'todo'
       ? t('untitledTodo')
-      : t('calc')
+      : t(widget.kind as 'calc' | 'timer' | 'counter')
 
   const startMove = (e: PointerEvent): void => {
     if (e.button !== 0 || (e.target as Element).closest('button, input')) return
@@ -86,12 +90,13 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
       className="panel absolute flex flex-col overflow-hidden"
       data-widget={widget.kind}
       aria-label={title || fallback}
-      style={{ left: x, top: y, width: w, height: h, zIndex: z, opacity: active && previewing !== widget.id ? 1 : widget.opacity }}
+      // Over the game, a window takes no more room than its contents need.
+      style={{ left: x, ...(active || !atBottom ? { top: y } : { bottom: vh - y - h }), width: w, height: active ? h : 'auto', maxHeight: h, zIndex: z, opacity: active && previewing !== widget.id ? 1 : widget.opacity }}
       onPointerDownCapture={() => active && focusWidget(widget.id)}
     >
       {active ? (
         <header className="flex cursor-move items-center gap-0.5 py-1 pr-1 pl-3" onPointerDown={startMove}>
-          {widget.kind === 'calc' ? (
+          {!widget.refId ? (
             <span className="flex-1 truncate font-semibold">{fallback}</span>
           ) : (
             <span className="min-w-0 flex-1">
@@ -117,14 +122,14 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
             <Pin size="1.1em" fill={widget.pinned ? 'currentColor' : 'none'} />
             {t('pin')}
           </button>
-          {widget.kind !== 'calc' && (
+          {widget.refId && (
             <IconButton
               icon={Trash2}
               label={t('delete')}
               onClick={() => deleteDocument(widget.kind as 'note' | 'todo', widget.refId, title || fallback)}
             />
           )}
-          <IconButton icon={X} label={t(widget.kind === 'calc' ? 'close' : 'closeNote')} onClick={() => closeWidget(widget.id)} />
+          <IconButton icon={X} label={t(widget.refId ? 'closeNote' : 'close')} onClick={() => closeWidget(widget.id)} />
         </header>
       ) : (
         <header className="truncate px-3 pt-2 pb-1 font-semibold">{title || fallback}</header>
@@ -142,10 +147,12 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
           />
         </label>
       )}
-      <div className="min-h-0 flex-1">
+      <div className={active ? 'min-h-0 flex-1' : 'flex min-h-0 flex-col pb-1.5 *:min-h-0'}>
         {note && <NoteBoard note={note} />}
         {list && <TodoPanel list={list} />}
         {widget.kind === 'calc' && <Calculator />}
+        {widget.kind === 'timer' && <TimerPanel />}
+        {widget.kind === 'counter' && <CounterPanel />}
       </div>
       {active && (
         <>

@@ -1,10 +1,11 @@
 import { X } from 'lucide-react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { DEFAULT_HOTKEYS, SCALES, defaultSettings, normalizeSettings } from '../../../shared/state'
-import { HOTKEY_ACTIONS, type HotkeyAction, type Settings, type ThemeOverrides } from '../../../shared/types'
+import { HOTKEY_ACTIONS, MENU_ITEMS, type HotkeyAction, type MenuItem, type Settings, type ThemeOverrides } from '../../../shared/types'
 import { acceleratorFrom, hotkeyLabel } from '../hotkeys'
 import { useT, type Key } from '../i18n'
 import { toast, updateSettings, useApp } from '../store'
+import { chime } from '../sound'
 import { DARK_THEMES, LIGHT_THEMES, THEMES, pickLook } from '../theme'
 import { IconButton, TransparencySlider } from './common'
 
@@ -95,7 +96,42 @@ function Choice<T extends string>({ label, value, options, onChange }: {
   )
 }
 
+const ITEM_NAMES: Record<MenuItem, Key> = {
+  note: 'dockNote',
+  todo: 'todo',
+  calc: 'calc',
+  timer: 'timer',
+  counter: 'counter',
+  capture: 'dockCapture',
+  clock: 'clock'
+}
+
 const percent = (n: number): string => `${Math.round(n * 100)}%`
+
+function MenuItems(): ReactNode {
+  const t = useT()
+  const hidden = useApp((s) => s.data.settings.hiddenItems)
+  return (
+    <fieldset>
+      <legend className="mb-1.5">{t('menuItems')}</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {MENU_ITEMS.map((item) => (
+          <label key={item} className="flex cursor-pointer items-center gap-1.5 text-sm">
+            <input
+              type="checkbox"
+              className="checkbox checkbox-primary checkbox-sm"
+              checked={!hidden.includes(item)}
+              onChange={(e) =>
+                updateSettings({ hiddenItems: e.target.checked ? hidden.filter((i) => i !== item) : [...hidden, item] })
+              }
+            />
+            {t(ITEM_NAMES[item])}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
 
 function Look(): ReactNode {
   const t = useT()
@@ -158,6 +194,7 @@ function Look(): ReactNode {
         </Row>
         <Slider label={t('dim')} value={settings.dim} min={0} max={0.8} step={0.05} format={percent} onChange={(dim) => updateSettings({ dim })} />
         <Choice label={t('dock')} value={settings.dock} options={[['bottom', t('dockBottom')], ['top', t('dockTop')], ['left', t('dockLeft')], ['right', t('dockRight')]]} onChange={(dock) => updateSettings({ dock })} />
+        <MenuItems />
       </div>
       {([['darkThemes', DARK_THEMES], ['lightThemes', LIGHT_THEMES]] as const).map(([title, names]) => (
         <fieldset key={title}>
@@ -311,6 +348,18 @@ function General(): ReactNode {
       {toggle('followGame', 'followGame', 'followGameHint')}
       {toggle('clickablePins', 'clickablePins', 'clickablePinsHint')}
       {toggle('openAtLogin', 'openAtLogin')}
+      <Slider
+        label={t('volume')}
+        value={settings.volume}
+        min={0}
+        max={1}
+        step={0.1}
+        format={percent}
+        onChange={(volume) => {
+          updateSettings({ volume })
+          chime(volume)
+        }}
+      />
       <button type="button" className="btn btn-sm" onClick={() => window.gs.openDataFolder()}>
         {t('dataFolder')}
       </button>

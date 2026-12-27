@@ -1,4 +1,4 @@
-import { BookOpen, FolderInput, Gamepad2, ListTodo, Plus, Search, StickyNote, Trash2, X } from 'lucide-react'
+import { BookOpen, FolderInput, Gamepad2, ListTodo, Plus, RotateCcw, Search, StickyNote, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { Notebook } from '../../../shared/types'
 import { useT } from '../i18n'
@@ -9,11 +9,15 @@ import {
   currentNotebook,
   deleteDocument,
   deleteNotebook,
+  documentOf,
+  emptyTrash,
   linkGame,
   moveDocument,
   noteTitle,
   openWidget,
+  restoreDocument,
   switchNotebook,
+  toast,
   updateNotebook,
   useApp
 } from '../store'
@@ -23,16 +27,18 @@ const fold = (s: string): string => s.normalize('NFKC').toLowerCase()
 
 export function NotebookPanel(): ReactNode {
   const t = useT()
-  const { notebooks, notes, todoLists, currentNotebookId, settings } = useApp((s) => s.data)
+  const { notebooks, notes, todoLists, counters, currentNotebookId, settings } = useApp((s) => s.data)
   const draft = useApp((s) => s.draftNotebook)
   const game = useApp((s) => s.game)
   const notebook = useApp(currentNotebook)
   const [query, setQuery] = useState('')
+  const [inTrash, setInTrash] = useState(false)
+  const trash = useApp((s) => s.data.trash)
   const close = (): void => useApp.setState({ panel: null })
 
   const nameOf = (b: Notebook | undefined): string => (b ? b.name.trim() || t('untitledNotebook') : t('shared'))
   const listed = [...(draft ? [draft] : []), ...notebooks].sort((a, b) => nameOf(a).localeCompare(nameOf(b), settings.lang))
-  const count = (id: string): number => [...notes, ...todoLists].filter((d) => d.notebookId === id).length
+  const count = (id: string): number => [...notes, ...todoLists, ...counters].filter((d) => d.notebookId === id).length
 
   const documents = [
     ...notes.map((n) => ({
@@ -65,8 +71,9 @@ export function NotebookPanel(): ReactNode {
       <button
         type="button"
         className="flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left hover:bg-base-content/10 aria-[current]:bg-primary/20"
-        aria-current={id === currentNotebookId || undefined}
+        aria-current={(!inTrash && id === currentNotebookId) || undefined}
         onClick={() => {
+          setInTrash(false)
           setQuery('')
           switchNotebook(id)
         }}
@@ -89,7 +96,27 @@ export function NotebookPanel(): ReactNode {
           {tab('', t('shared'), false)}
           {listed.map((b) => tab(b.id, nameOf(b), game !== null && b.games.includes(game.key)))}
         </ul>
-        <button type="button" className="btn btn-sm mt-2" onClick={() => createNotebook('')}>
+        <button
+          type="button"
+          className="mt-2 flex cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left hover:bg-base-content/10 aria-[current]:bg-primary/20"
+          aria-current={inTrash || undefined}
+          onClick={() => {
+            setQuery('')
+            setInTrash(true)
+          }}
+        >
+          <Trash2 size="1.1em" className="flex-none opacity-70" />
+          <span className="flex-1">{t('trash')}</span>
+          <span className="text-sm text-base-content/70 tabular-nums">{trash.length || ''}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm mt-2"
+          onClick={() => {
+            setInTrash(false)
+            createNotebook('')
+          }}
+        >
           <Plus size="1em" /> {t('newNotebook')}
         </button>
       </div>
@@ -101,56 +128,62 @@ export function NotebookPanel(): ReactNode {
           </label>
           <IconButton icon={X} label={t('close')} onClick={close} />
         </div>
-        {!words.length && <NotebookHead key={currentNotebookId} notebook={notebook} count={count(currentNotebookId)} />}
-        <ul className="min-h-0 flex-1 overflow-y-auto py-1">
-          {found.map((d) => {
-            const Icon = d.kind === 'note' ? StickyNote : ListTodo
-            return (
-              <li key={d.id} className="group flex items-center rounded-field hover:bg-base-content/10" data-document>
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1.5 text-left"
-                  onClick={() => {
-                    if (d.notebookId) switchNotebook(d.notebookId)
-                    openWidget(d.kind, d.id)
-                  }}
-                >
-                  <Icon size="1.1em" className="flex-none opacity-70" />
-                  <span className="min-w-0 flex-1 truncate">{d.name}</span>
-                  <span className="flex-none text-sm text-base-content/70 tabular-nums">
-                    {words.length ? nameOf(notebooks.find((b) => b.id === d.notebookId)) : date.format(d.updatedAt)}
-                  </span>
-                </button>
-                <span className="icon-btn relative" title={t('moveTo')}>
-                  <FolderInput size="1.15em" strokeWidth={1.9} />
-                  <select
-                    className="absolute inset-0 cursor-pointer bg-base-100 text-base-content opacity-0"
-                    aria-label={`${t('moveTo')}: ${d.name}`}
-                    value={d.notebookId}
-                    onChange={(e) => moveDocument(d.id, e.target.value)}
-                  >
-                    <option value="">{t('shared')}</option>
-                    {notebooks.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {nameOf(b)}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-                <IconButton icon={Trash2} label={t('delete')} onClick={() => deleteDocument(d.kind, d.id, d.name)} />
-              </li>
-            )
-          })}
-          {!found.length && <li className="px-2 py-4 text-base-content/70">{t(words.length ? 'noMatch' : 'libraryEmpty')}</li>}
-        </ul>
-        <div className="flex gap-2">
-          <button type="button" className="btn btn-sm flex-1" onClick={() => createNote()}>
-            <Plus size="1em" /> {t('newNote')}
-          </button>
-          <button type="button" className="btn btn-sm flex-1" onClick={createTodoList}>
-            <Plus size="1em" /> {t('newTodo')}
-          </button>
-        </div>
+        {inTrash && !words.length ? (
+          <Trash />
+        ) : (
+          <>
+            {!words.length && <NotebookHead key={currentNotebookId} notebook={notebook} count={count(currentNotebookId)} />}
+            <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+              {found.map((d) => {
+                const Icon = d.kind === 'note' ? StickyNote : ListTodo
+                return (
+                  <li key={d.id} className="group flex items-center rounded-field hover:bg-base-content/10" data-document>
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1.5 text-left"
+                      onClick={() => {
+                        if (d.notebookId) switchNotebook(d.notebookId)
+                        openWidget(d.kind, d.id)
+                      }}
+                    >
+                      <Icon size="1.1em" className="flex-none opacity-70" />
+                      <span className="min-w-0 flex-1 truncate">{d.name}</span>
+                      <span className="flex-none text-sm text-base-content/70 tabular-nums">
+                        {words.length ? nameOf(notebooks.find((b) => b.id === d.notebookId)) : date.format(d.updatedAt)}
+                      </span>
+                    </button>
+                    <span className="icon-btn relative" title={t('moveTo')}>
+                      <FolderInput size="1.15em" strokeWidth={1.9} />
+                      <select
+                        className="absolute inset-0 cursor-pointer bg-base-100 text-base-content opacity-0"
+                        aria-label={`${t('moveTo')}: ${d.name}`}
+                        value={d.notebookId}
+                        onChange={(e) => moveDocument(d.id, e.target.value)}
+                      >
+                        <option value="">{t('shared')}</option>
+                        {notebooks.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {nameOf(b)}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                    <IconButton icon={Trash2} label={t('delete')} onClick={() => deleteDocument(d.kind, d.id, d.name)} />
+                  </li>
+                )
+              })}
+              {!found.length && <li className="px-2 py-4 text-base-content/70">{t(words.length ? 'noMatch' : 'libraryEmpty')}</li>}
+            </ul>
+            <div className="flex gap-2">
+              <button type="button" className="btn btn-sm flex-1" onClick={() => createNote()}>
+                <Plus size="1em" /> {t('newNote')}
+              </button>
+              <button type="button" className="btn btn-sm flex-1" onClick={createTodoList}>
+                <Plus size="1em" /> {t('newTodo')}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </section>
   )
@@ -222,5 +255,63 @@ function NotebookHead({ notebook, count }: { notebook: Notebook | undefined; cou
         </p>
       )}
     </div>
+  )
+}
+
+function Trash(): ReactNode {
+  const t = useT()
+  const trash = useApp((s) => s.data.trash)
+  const lang = useApp((s) => s.data.settings.lang)
+  const [confirming, setConfirming] = useState(false)
+  const date = new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric' })
+  return (
+    <>
+      <p className="px-2 pt-3 pb-1 text-sm text-base-content/70">{t('trashHint')}</p>
+      <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+        {trash.toReversed().map(({ document, deletedAt, notebook }) => {
+          const { id, title } = documentOf(document)
+          const name = document.kind === 'note' ? noteTitle(document.note) || t('untitledNote') : title.trim() || t('untitledTodo')
+          const Icon = document.kind === 'note' ? StickyNote : ListTodo
+          return (
+            <li key={id} className="flex items-center gap-1 rounded-field px-2 py-0.5 hover:bg-base-content/10" data-trashed>
+              <Icon size="1.1em" className="mr-1 flex-none opacity-70" />
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              <span className="max-w-32 truncate text-sm text-base-content/70">{notebook}</span>
+              <span className="text-sm whitespace-nowrap text-base-content/70 tabular-nums">{date.format(deletedAt)}</span>
+              <IconButton
+                icon={RotateCcw}
+                label={`${t('restore')}: ${name}`}
+                onClick={() => restoreDocument(id) && toast('restored', { values: { name } })}
+              />
+              <IconButton icon={X} label={`${t('deleteForever')}: ${name}`} onClick={() => emptyTrash(id)} />
+            </li>
+          )
+        })}
+        {!trash.length && <li className="px-2 py-4 text-base-content/70">{t('trashEmpty')}</li>}
+      </ul>
+      {trash.length > 0 &&
+        (confirming ? (
+          <div className="flex flex-wrap items-center gap-2 px-2 pt-1" role="alertdialog" aria-label={t('trashClear')}>
+            <p className="w-full">{t('trashClearConfirm', { count: String(trash.length) })}</p>
+            <button
+              type="button"
+              className="btn btn-error btn-sm"
+              onClick={() => {
+                emptyTrash()
+                setConfirming(false)
+              }}
+            >
+              {t('deleteForever')}
+            </button>
+            <button type="button" autoFocus className="btn btn-sm" onClick={() => setConfirming(false)}>
+              {t('cancel')}
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="btn btn-sm self-start" onClick={() => setConfirming(true)}>
+            {t('trashClear')}
+          </button>
+        ))}
+    </>
   )
 }

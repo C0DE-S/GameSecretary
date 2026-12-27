@@ -18,6 +18,7 @@ const api: GsApi = {
   applySettings: (settings) => ipcRenderer.invoke('applySettings', settings),
   suspendHotkeys: (suspended) => ipcRenderer.send('suspendHotkeys', suspended),
   setMode: (mode) => ipcRenderer.send('setMode', mode),
+  showBriefly: (ms) => ipcRenderer.send('showBriefly', ms),
   modeRendered: (token, hasPins) => ipcRenderer.send('modeRendered', token, hasPins),
   setClickThrough: (through) => ipcRenderer.send('setClickThrough', through),
   capture: () => ipcRenderer.send('capture'),

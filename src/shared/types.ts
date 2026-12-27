@@ -80,14 +80,48 @@ export interface TodoList {
   title: string
   items: TodoItem[]
   updatedAt: number
+  /** Unticks everything at a fixed time, for daily and weekly tasks. */
+  repeat: Repeat | null
+  /** When it last started over. */
+  resetAt: number
 }
 
-export type WidgetKind = 'note' | 'todo' | 'calc'
+export interface Repeat {
+  every: 'day' | 'week'
+  hour: number
+  /** 0 is Sunday. Only for a weekly list. */
+  day: number
+}
+
+export interface Timer {
+  id: string
+  name: string
+  /** In milliseconds. 0 makes it a stopwatch. */
+  duration: number
+  /** 0 while it stands still. */
+  startedAt: number
+  /** What had passed before `startedAt`. */
+  elapsed: number
+  /** Starts again by itself. */
+  repeat: boolean
+}
+
+export interface Counter {
+  id: string
+  notebookId: string
+  name: string
+  value: number
+  /** 0 for none. */
+  target: number
+}
+
+export const WIDGET_KINDS = ['note', 'todo', 'calc', 'timer', 'counter'] as const
+export type WidgetKind = (typeof WIDGET_KINDS)[number]
 
 export interface Widget {
   id: string
   kind: WidgetKind
-  /** Note or to-do list id. Empty for the calculator. */
+  /** Note or to-do list id. Empty for the other kinds, which exist once. */
   refId: string
   x: number
   y: number
@@ -98,7 +132,7 @@ export interface Widget {
   opacity: number
 }
 
-export const HOTKEY_ACTIONS = ['toggle', 'captureRegion', 'captureInstant', 'newNote', 'togglePins'] as const
+export const HOTKEY_ACTIONS = ['toggle', 'captureRegion', 'captureInstant', 'newNote', 'togglePins', 'counterUp', 'timer'] as const
 export type HotkeyAction = (typeof HOTKEY_ACTIONS)[number]
 
 export interface ThemeOverrides {
@@ -112,6 +146,10 @@ export interface ThemeOverrides {
 export const SIDES = ['bottom', 'top', 'left', 'right'] as const
 export type Side = (typeof SIDES)[number]
 
+/** What the menu can show between the notebook and the close button. */
+export const MENU_ITEMS = ['note', 'todo', 'calc', 'timer', 'counter', 'capture', 'clock'] as const
+export type MenuItem = (typeof MENU_ITEMS)[number]
+
 export interface Settings {
   lang: Lang
   theme: string
@@ -121,13 +159,24 @@ export interface Settings {
   panelOpacity: number
   dim: number
   dock: Side
+  hiddenItems: MenuItem[]
   display: 'cursor' | 'primary'
   clickablePins: boolean
   /** Follow the game in front to its notebook. */
   followGame: boolean
   openAtLogin: boolean
+  /** Loudness of the timer, 0 to 1. */
+  volume: number
   hotkeys: Record<HotkeyAction, string>
   welcomed: boolean
+}
+
+/** A deleted note or list, kept for a while. */
+export interface Trashed {
+  deletedAt: number
+  /** The notebook it was in, by name, since that may be gone as well. */
+  notebook: string
+  document: { kind: 'note'; note: Note } | { kind: 'todo'; list: TodoList }
 }
 
 export interface AppState {
@@ -136,6 +185,9 @@ export interface AppState {
   currentNotebookId: string
   notes: Note[]
   todoLists: TodoList[]
+  timers: Timer[]
+  counters: Counter[]
+  trash: Trashed[]
   /** Open windows, back to front. */
   widgets: Widget[]
   settings: Settings
@@ -157,10 +209,13 @@ export interface CropRect {
 }
 
 export type OverlayEvent =
-  | { type: 'mode'; mode: Mode; pinsVisible: boolean; token: number }
+  | { type: 'mode'; mode: Mode; pinsVisible: boolean; token: number; playedMs: number }
   | { type: 'shot'; shot: Shot }
   | { type: 'image'; image: ImageRef }
   | { type: 'newNote' }
+  | { type: 'counterUp' }
+  | { type: 'timer' }
+  | { type: 'ring'; id: string }
   | { type: 'game'; game: Game }
   | { type: 'error'; code: 'capture' | 'save' }
   | { type: 'flush' }
@@ -179,6 +234,8 @@ export interface GsApi {
   applySettings(settings: Settings): Promise<HotkeyAction[]>
   suspendHotkeys(suspended: boolean): void
   setMode(mode: Mode): void
+  /** Shows a message over the game for a moment. */
+  showBriefly(ms: number): void
   modeRendered(token: number, hasPins: boolean): void
   setClickThrough(through: boolean): void
   capture(): void

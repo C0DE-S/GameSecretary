@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { defaultState } from '../../shared/state'
+import { afterRing, dueAt, elapsed, formatDuration, isOver, shownTime, startOver } from '../../shared/time'
 import type {
   AppState,
+  Counter,
   Game,
   HotkeyAction,
   ImageRef,
@@ -13,12 +15,15 @@ import type {
   Shot,
   Side,
   StrokeElement,
+  Timer,
   TodoItem,
   TodoList,
+  Trashed,
   Widget,
   WidgetKind
 } from '../../shared/types'
-import type { Key } from './i18n'
+import { translate, type Key } from './i18n'
+import { chime } from './sound'
 
 export type Tool = 'select' | 'text' | 'pen' | 'marker' | 'eraser'
 export type Panel = 'notebooks' | 'settings' | null
@@ -28,6 +33,10 @@ export interface Toast {
   key: Key
   values?: Record<string, string>
   error?: boolean
+  /** Replaces an earlier message with the same tag. */
+  tag?: string
+  /** How long it stays. */
+  ms?: number
   action?: { key: Key; run: () => void }
 }
 
@@ -58,6 +67,10 @@ interface AppStore {
   history: Record<string, History>
   /** The note that screenshots go to by default. */
   currentNoteId: string
+  lastCounterId: string
+  lastTimerId: string
+  /** How long the game in front has been played, and when that was measured. */
+  played: { ms: number; at: number }
   /** A text element that should take the keyboard as soon as it appears. */
   focusTextId: string
 }
@@ -79,11 +92,16 @@ export const useApp = create<AppStore>(() => ({
   sizeIndex: 1,
   history: {},
   currentNoteId: '',
+  lastCounterId: '',
+  lastTimerId: '',
+  played: { ms: 0, at: 0 },
   focusTextId: ''
 }))
 
 const { getState: get, setState: set } = useApp
 export const newId = (): string => crypto.randomUUID()
+
+const say = (key: Key, values?: Record<string, string>): string => translate(get().data.settings.lang, key, values)
 
 function setData(patch: Partial<AppState>): void {
   set((s) => ({ data: { ...s.data, ...patch } }))
@@ -93,8 +111,9 @@ function setData(patch: Partial<AppState>): void {
 
 export function toast(key: Key, options: Omit<Toast, 'id' | 'key'> = {}): void {
   const id = newId()
-  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, key, ...options }] }))
-  setTimeout(() => dismissToast(id), options.action || options.error ? 8000 : 2500)
+  const others = get().toasts.filter((t) => !t.tag || t.tag !== options.tag)
+  set({ toasts: [...others.slice(-2), { id, key, ...options }] })
+  setTimeout(() => dismissToast(id), options.ms ?? (options.action || options.error ? 8000 : 2500))
 }
 
 export function dismissToast(id: string): void {
@@ -165,6 +184,7 @@ export function deleteNotebook(id: string, name: string): void {
   const gone = (d: { notebookId: string }): boolean => d.notebookId === id
   const notes = before.notes.filter(gone)
   const todoLists = before.todoLists.filter(gone)
+  const counters = before.counters.filter(gone)
   const refs = new Set([...notes, ...todoLists].map((d) => d.id))
   const widgets = before.widgets.filter((w) => refs.has(w.refId))
   const notebook = before.notebooks.find((b) => b.id === id)
@@ -174,7 +194,13 @@ export function deleteNotebook(id: string, name: string): void {
     notebooks: before.notebooks.filter((b) => b.id !== id),
     notes: before.notes.filter((n) => !gone(n)),
     todoLists: before.todoLists.filter((l) => !gone(l)),
-    widgets: before.widgets.filter((w) => !refs.has(w.refId))
+    counters: before.counters.filter((c) => !gone(c)),
+    widgets: before.widgets.filter((w) => !refs.has(w.refId)),
+    trash: [
+      ...before.trash,
+      ...notes.map((note) => trashed({ kind: 'note', note }, name)),
+      ...todoLists.map((list) => trashed({ kind: 'todo', list }, name))
+    ]
   })
   toast('deleted', {
     values: { name },
@@ -182,11 +208,15 @@ export function deleteNotebook(id: string, name: string): void {
       key: 'undo',
       run: () => {
         const now = get().data
+        // Those already taken out of the trash one by one stay where they are.
+        const back = new Set(now.trash.map(({ document }) => documentOf(document).id).filter((ref) => refs.has(ref)))
         setData({
           notebooks: [...now.notebooks, notebook],
-          notes: [...now.notes, ...notes],
-          todoLists: [...now.todoLists, ...todoLists],
-          widgets: [...now.widgets, ...widgets]
+          notes: [...now.notes, ...notes.filter((n) => back.has(n.id))],
+          todoLists: [...now.todoLists, ...todoLists.filter((l) => back.has(l.id))],
+          counters: [...now.counters, ...counters],
+          widgets: [...now.widgets, ...widgets.filter((w) => back.has(w.refId))],
+          trash: now.trash.filter(({ document }) => !back.has(documentOf(document).id))
         })
         switchNotebook(id)
       }
@@ -221,7 +251,7 @@ export function moveDocument(id: string, notebookId: string): void {
 
 // ---- Windows --------------------------------------------------------------
 
-const WIDGET_SIZE: Record<WidgetKind, [number, number]> = { note: [510, 440], todo: [320, 380], calc: [300, 460] }
+const WIDGET_SIZE: Record<WidgetKind, [number, number]> = { note: [510, 440], todo: [320, 380], calc: [300, 460], timer: [370, 340], counter: [330, 320] }
 
 /** Finds the place nearest the center that covers the least of the windows already open. */
 function freeSpot(w: number, h: number, widgets: Widget[]): [number, number] {
@@ -276,6 +306,13 @@ export function openWidget(kind: WidgetKind, refId = ''): void {
   if (kind === 'note') set({ currentNoteId: refId })
 }
 
+/** Whether this window is in front of the others, and so the one that takes the keyboard. */
+export const useInFront = (refIdOrKind: string): boolean =>
+  useApp((s) => {
+    const front = s.data.widgets.at(-1)
+    return !!front && (front.refId || front.kind) === refIdOrKind
+  })
+
 export function updateWidget(id: string, patch: Partial<Widget>): void {
   setData({ widgets: get().data.widgets.map((w) => (w.id === id ? { ...w, ...patch } : w)) })
 }
@@ -289,7 +326,13 @@ export function focusWidget(id: string): void {
 }
 
 export function closeWidget(id: string): void {
-  setData({ widgets: get().data.widgets.filter((w) => w.id !== id) })
+  const { widgets, notes } = get().data
+  const refId = widgets.find((w) => w.id === id)?.refId
+  setData({
+    widgets: widgets.filter((w) => w.id !== id),
+    // A note without anything on it would only pile up in the list.
+    notes: notes.filter((n) => n.id !== refId || !isBlank(n))
+  })
 }
 
 // ---- Notes ----------------------------------------------------------------
@@ -406,7 +449,7 @@ export function addImage(image: ImageRef, noteId: string, at?: { x: number; y: n
 export function createTodoList(): void {
   const id = newId()
   const notebookId = notebookForNew()
-  setData({ todoLists: [...get().data.todoLists, { id, notebookId, title: '', items: [], updatedAt: Date.now() }] })
+  setData({ todoLists: [...get().data.todoLists, { id, notebookId, title: '', items: [], updatedAt: Date.now(), repeat: null, resetAt: 0 }] })
   openWidget('todo', id)
 }
 
@@ -431,35 +474,180 @@ export function setItems(listId: string, change: (items: TodoItem[]) => TodoItem
   if (list) updateTodoList(listId, { items: change(list.items) })
 }
 
+// ---- Counters --------------------------------------------------------------
+
+/** Counters of the open notebook and of the shared one. */
+export const shownCounters = ({ counters, currentNotebookId }: AppState): Counter[] =>
+  counters.filter((c) => !c.notebookId || c.notebookId === currentNotebookId)
+
+export const counterName = (counter: Counter): string => counter.name.trim() || say('counter')
+
+export function createCounter(name: string): void {
+  const counter = { id: newId(), notebookId: notebookForNew(), name, value: 0, target: 0 }
+  setData({ counters: [...get().data.counters, counter] })
+  set({ lastCounterId: counter.id })
+}
+
+export function updateCounter(id: string, patch: Partial<Counter>): void {
+  setData({ counters: get().data.counters.map((c) => (c.id === id ? { ...c, ...patch } : c)) })
+  set({ lastCounterId: id })
+}
+
+export function deleteCounter(id: string, name: string): void {
+  const { counters } = get().data
+  const index = counters.findIndex((c) => c.id === id)
+  setData({ counters: counters.filter((c) => c.id !== id) })
+  const restore = (): void => setData({ counters: get().data.counters.toSpliced(index, 0, counters[index]) })
+  toast('deleted', { values: { name }, action: { key: 'undo', run: restore } })
+}
+
+/** The shortcut: counts up the counter used last. */
+export function countUp(): void {
+  const { data, lastCounterId, mode } = get()
+  const shown = shownCounters(data)
+  const counter = shown.find((c) => c.id === lastCounterId) ?? shown[0]
+  if (!counter) {
+    openWidget('counter')
+    window.gs.setMode('active')
+    return
+  }
+  const value = counter.value + 1
+  updateCounter(counter.id, { value })
+  if (mode === 'active' ? data.widgets.some((w) => w.kind === 'counter') : isPinned('counter')) return
+  toast('counted', { values: { name: counterName(counter), value: String(value) }, tag: 'counter' })
+  window.gs.showBriefly(2300)
+}
+
+const isPinned = (kind: WidgetKind): boolean => get().pinsVisible && get().data.widgets.some((w) => w.kind === kind && w.pinned)
+
+// ---- Timers ----------------------------------------------------------------
+
+export const timerName = (timer: Timer): string =>
+  timer.name.trim() || (timer.duration ? say('timerOf', { time: formatDuration(timer.duration) }) : say('stopwatch'))
+
+export function createTimer(duration: number): void {
+  const timer: Timer = { id: newId(), name: '', duration, startedAt: Date.now(), elapsed: 0, repeat: false }
+  setData({ timers: [...get().data.timers, timer] })
+  set({ lastTimerId: timer.id })
+}
+
+export function updateTimer(id: string, patch: Partial<Timer>): void {
+  setData({ timers: get().data.timers.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
+  set({ lastTimerId: id })
+}
+
+/** Starts a timer, stops it, or starts it again once it is over. */
+export function toggleTimer(timer: Timer): void {
+  const now = Date.now()
+  if (timer.startedAt) updateTimer(timer.id, { startedAt: 0, elapsed: elapsed(timer, now) })
+  else updateTimer(timer.id, { startedAt: now, elapsed: isOver(timer) ? 0 : timer.elapsed })
+}
+
+export function deleteTimer(id: string, name: string): void {
+  const { timers } = get().data
+  const index = timers.findIndex((x) => x.id === id)
+  setData({ timers: timers.filter((x) => x.id !== id) })
+  const restore = (): void => setData({ timers: get().data.timers.toSpliced(index, 0, timers[index]) })
+  toast('deleted', { values: { name }, action: { key: 'undo', run: restore } })
+}
+
+/** The shortcut: starts or stops the timer used last. */
+export function toggleLastTimer(): void {
+  const { data, lastTimerId, mode } = get()
+  const timer = data.timers.find((x) => x.id === lastTimerId) ?? data.timers.at(-1)
+  if (!timer) {
+    openWidget('timer')
+    window.gs.setMode('active')
+    return
+  }
+  toggleTimer(timer)
+  if (mode === 'active' ? data.widgets.some((w) => w.kind === 'timer') : isPinned('timer')) return
+  const now = get().data.timers.find((x) => x.id === timer.id)!
+  toast(now.startedAt ? 'timerStarted' : 'timerStopped', {
+    values: { name: timerName(timer), time: shownTime(now, Date.now()) },
+    tag: 'timer'
+  })
+  window.gs.showBriefly(2300)
+}
+
+/** A timer ran out. */
+export function ring(id: string): void {
+  const timer = get().data.timers.find((x) => x.id === id)
+  if (!timer || dueAt(timer) > Date.now()) return
+  setData({ timers: get().data.timers.map((x) => (x === timer ? afterRing(x, Date.now()) : x)) })
+  chime(get().data.settings.volume)
+  toast('timerOver', { values: { name: timerName(timer) }, tag: id, ms: 6000 })
+  window.gs.showBriefly(6000)
+}
+
+/** Unticks the daily and weekly lists that are due. */
+export function startListsOver(): void {
+  const { todoLists } = get().data
+  const next = todoLists.map((l) => startOver(l, Date.now()))
+  if (next.some((l, i) => l !== todoLists[i])) setData({ todoLists: next })
+}
+
 // ---- Deleting -------------------------------------------------------------
 
+const KEEP_TRASH_MS = 30 * 24 * 60 * 60 * 1000
+
+export const documentOf = (d: Trashed['document']): Note | TodoList => (d.kind === 'note' ? d.note : d.list)
+const trashed = (document: Trashed['document'], notebook: string): Trashed => ({ deletedAt: Date.now(), notebook, document })
+
+/** Nothing on it yet, or not any more. */
+const isBlank = (note: Note): boolean => !note.title.trim() && note.elements.every((e) => e.type === 'text' && !e.text.trim())
+
 export function deleteDocument(kind: 'note' | 'todo', id: string, name: string): void {
-  const { notes, todoLists, widgets } = get().data
+  const { notes, todoLists, widgets, notebooks, trash } = get().data
   const note = notes.find((n) => n.id === id)
   const list = todoLists.find((l) => l.id === id)
+  const document = kind === 'note' ? note && ({ kind, note } as const) : list && ({ kind, list } as const)
+  if (!document) return
   const open = widgets.filter((w) => w.refId === id)
+  const notebook = notebooks.find((b) => b.id === documentOf(document).notebookId)?.name ?? ''
   setData({
     notes: notes.filter((n) => n !== note),
     todoLists: todoLists.filter((l) => l !== list),
-    widgets: widgets.filter((w) => w.refId !== id)
+    widgets: widgets.filter((w) => w.refId !== id),
+    trash: note && isBlank(note) ? trash : [...trash, trashed(document, notebook)]
   })
-  toast('deleted', {
+  if (note && isBlank(note)) return
+  toast('movedToTrash', {
     values: { name },
     action: {
       key: 'undo',
       run: () => {
-        const now = get().data
-        // Its notebook may be gone by now.
-        const back = <T extends { notebookId: string }>(d: T): T =>
-          now.notebooks.some((b) => b.id === d.notebookId) ? d : { ...d, notebookId: '' }
-        setData({
-          notes: kind === 'note' && note ? [...now.notes, back(note)] : now.notes,
-          todoLists: kind === 'todo' && list ? [...now.todoLists, back(list)] : now.todoLists,
-          widgets: [...now.widgets, ...open]
-        })
+        if (restoreDocument(id)) setData({ widgets: [...get().data.widgets, ...open] })
       }
     }
   })
+}
+
+/** Takes a note or list out of the trash. Its notebook may be gone by now, and then it is shared. */
+export function restoreDocument(id: string): boolean {
+  const now = get().data
+  const entry = now.trash.find(({ document }) => documentOf(document).id === id)
+  if (!entry) return false
+  const back = <T extends { notebookId: string }>(d: T): T =>
+    now.notebooks.some((b) => b.id === d.notebookId) ? d : { ...d, notebookId: '' }
+  const { document } = entry
+  setData({
+    notes: document.kind === 'note' ? [...now.notes, back(document.note)] : now.notes,
+    todoLists: document.kind === 'todo' ? [...now.todoLists, back(document.list)] : now.todoLists,
+    trash: now.trash.filter((x) => x !== entry)
+  })
+  return true
+}
+
+/** Deletes for good: one entry, or all of them. */
+export function emptyTrash(id?: string): void {
+  setData({ trash: id ? get().data.trash.filter(({ document }) => documentOf(document).id !== id) : [] })
+}
+
+export function removeOldTrash(): void {
+  const { trash } = get().data
+  const kept = trash.filter((x) => Date.now() - x.deletedAt < KEEP_TRASH_MS)
+  if (kept.length < trash.length) setData({ trash: kept })
 }
 
 // ---- Settings -------------------------------------------------------------

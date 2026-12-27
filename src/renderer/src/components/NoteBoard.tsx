@@ -294,7 +294,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
   )
   const width = Math.max(view[0] / zoom, right)
   // Leave room below the content to keep writing.
-  const height = Math.max(view[1] / zoom, bottom + (active ? 160 : 8))
+  const height = active ? Math.max(view[1] / zoom, bottom + 160) : bottom + 8
 
   const locate = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = surface.current!.getBoundingClientRect()
@@ -454,10 +454,10 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
   const cursor = { select: 'default', text: 'text', pen: 'crosshair', marker: 'crosshair', eraser: 'cell' }[tool]
 
   return (
-    <div className="flex h-full flex-col" onPaste={onPaste} onKeyDown={onKeyDown}>
+    <div className={`flex flex-col ${active ? 'h-full' : ''}`} onPaste={onPaste} onKeyDown={onKeyDown}>
       <div
         ref={scroller}
-        className="relative min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] outline-none!"
+        className={`relative min-h-0 overflow-auto [scrollbar-gutter:stable] outline-none! ${active ? 'flex-1' : ''}`}
         tabIndex={-1}
         data-board
         onPointerDown={onPointerDown}

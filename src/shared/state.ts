@@ -1,15 +1,21 @@
 import {
   HOTKEY_ACTIONS,
+  MENU_ITEMS,
   SIDES,
+  WIDGET_KINDS,
   type AppState,
+  type Counter,
   type HotkeyAction,
   type Lang,
   type Note,
   type Notebook,
   type NoteElement,
   type Point,
+  type Repeat,
   type Settings,
+  type Timer,
   type TodoList,
+  type Trashed,
   type Widget
 } from './types'
 
@@ -18,7 +24,9 @@ export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   captureRegion: 'Control+Alt+S',
   captureInstant: 'Control+Alt+D',
   newNote: 'Control+Alt+N',
-  togglePins: 'Control+Alt+H'
+  togglePins: 'Control+Alt+H',
+  counterUp: 'Control+Alt+C',
+  timer: 'Control+Alt+T'
 }
 
 /** The interface sizes on offer. */
@@ -36,17 +44,30 @@ export function defaultSettings(lang: Lang): Settings {
     panelOpacity: 0.95,
     dim: 0.35,
     dock: 'bottom',
+    hiddenItems: [],
     display: 'cursor',
     clickablePins: false,
     followGame: true,
     openAtLogin: false,
+    volume: 0.5,
     hotkeys: { ...DEFAULT_HOTKEYS },
     welcomed: false
   }
 }
 
 export function defaultState(lang: Lang): AppState {
-  return { version: 1, notebooks: [], currentNotebookId: '', notes: [], todoLists: [], widgets: [], settings: defaultSettings(lang) }
+  return {
+    version: 1,
+    notebooks: [],
+    currentNotebookId: '',
+    notes: [],
+    todoLists: [],
+    timers: [],
+    counters: [],
+    trash: [],
+    widgets: [],
+    settings: defaultSettings(lang)
+  }
 }
 
 type Raw = Record<string, unknown>
@@ -57,6 +78,7 @@ const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : 
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback)
 const num = (v: unknown, fallback: number, min = -1e6, max = 1e6): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
+const time = (v: unknown): number => num(v, 0, 0, Number.MAX_SAFE_INTEGER)
 const oneOf = <T extends string>(v: unknown, options: readonly T[], fallback: T): T =>
   options.includes(v as T) ? (v as T) : fallback
 
@@ -88,10 +110,12 @@ export function normalizeSettings(value: unknown, lang: Lang): Settings {
     panelOpacity: num(s.panelOpacity, d.panelOpacity, 0.4, 1),
     dim: num(s.dim, d.dim, 0, 0.8),
     dock: oneOf(s.dock, SIDES, d.dock),
+    hiddenItems: MENU_ITEMS.filter((item) => arr(s.hiddenItems).includes(item)),
     display: oneOf(s.display, ['cursor', 'primary'], d.display),
     clickablePins: bool(s.clickablePins, d.clickablePins),
     followGame: bool(s.followGame, d.followGame),
     openAtLogin: bool(s.openAtLogin, d.openAtLogin),
+    volume: num(s.volume, d.volume, 0, 1),
     hotkeys,
     welcomed: bool(s.welcomed, d.welcomed)
   }
@@ -128,6 +152,12 @@ function normalizeElement(value: unknown): NoteElement | null {
   return null
 }
 
+function normalizeRepeat(value: unknown): Repeat | null {
+  const r = obj(value)
+  if (r.every !== 'day' && r.every !== 'week') return null
+  return { every: r.every, hour: Math.round(num(r.hour, 5, 0, 23)), day: Math.round(num(r.day, 1, 0, 6)) }
+}
+
 /** Accepts anything read from disk and returns a state the app can safely use. */
 export function normalizeState(value: unknown, lang: Lang): AppState {
   const s = obj(value)
@@ -143,43 +173,79 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
     )
   // Anything in a notebook that no longer exists moves to the shared one, so it stays reachable.
   const notebook = (id: unknown): string => (notebooks.some((b) => b.id === id) ? str(id) : '')
+  const toNote = (value: unknown): Note | null => {
+    const n = obj(value)
+    if (!str(n.id)) return null
+    const elements = arr(n.elements)
+      .map(normalizeElement)
+      .filter((e) => e !== null)
+    return { id: str(n.id), notebookId: notebook(n.notebookId), title: str(n.title), elements, updatedAt: time(n.updatedAt) }
+  }
+  const toList = (value: unknown): TodoList | null => {
+    const l = obj(value)
+    if (!str(l.id)) return null
+    return {
+      id: str(l.id),
+      notebookId: notebook(l.notebookId),
+      title: str(l.title),
+      items: arr(l.items)
+        .map(obj)
+        .filter((i) => str(i.id))
+        .map((i) => ({ id: str(i.id), text: str(i.text), done: bool(i.done, false) })),
+      updatedAt: time(l.updatedAt),
+      repeat: normalizeRepeat(l.repeat),
+      resetAt: time(l.resetAt)
+    }
+  }
   const notes = arr(s.notes)
+    .map(toNote)
+    .filter((n) => n !== null)
+  const todoLists = arr(s.todoLists)
+    .map(toList)
+    .filter((l) => l !== null)
+  const trash = arr(s.trash)
     .map(obj)
-    .filter((n) => str(n.id))
+    .map((x): Trashed | null => {
+      const d = obj(x.document)
+      const note = d.kind === 'note' ? toNote(d.note) : null
+      const list = d.kind === 'todo' ? toList(d.list) : null
+      const document = note ? ({ kind: 'note', note } as const) : list && ({ kind: 'todo', list } as const)
+      return document && { deletedAt: time(x.deletedAt), notebook: str(x.notebook), document }
+    })
+    .filter((x) => x !== null)
+  const timers = arr(s.timers)
+    .map(obj)
+    .filter((x) => str(x.id))
     .map(
-      (n): Note => ({
-        id: str(n.id),
-        notebookId: notebook(n.notebookId),
-        title: str(n.title),
-        elements: arr(n.elements)
-          .map(normalizeElement)
-          .filter((e) => e !== null),
-        updatedAt: num(n.updatedAt, 0, 0, Number.MAX_SAFE_INTEGER)
+      (x): Timer => ({
+        id: str(x.id),
+        name: str(x.name),
+        duration: num(x.duration, 0, 0, 360_000_000),
+        startedAt: time(x.startedAt),
+        elapsed: time(x.elapsed),
+        repeat: bool(x.repeat, false)
       })
     )
-  const todoLists = arr(s.todoLists)
+  const counters = arr(s.counters)
     .map(obj)
-    .filter((l) => str(l.id))
+    .filter((c) => str(c.id))
     .map(
-      (l): TodoList => ({
-        id: str(l.id),
-        notebookId: notebook(l.notebookId),
-        title: str(l.title),
-        items: arr(l.items)
-          .map(obj)
-          .filter((i) => str(i.id))
-          .map((i) => ({ id: str(i.id), text: str(i.text), done: bool(i.done, false) })),
-        updatedAt: num(l.updatedAt, 0, 0, Number.MAX_SAFE_INTEGER)
+      (c): Counter => ({
+        id: str(c.id),
+        notebookId: notebook(c.notebookId),
+        name: str(c.name),
+        value: Math.round(num(c.value, 0, -1e9, 1e9)),
+        target: Math.round(num(c.target, 0, 0, 1e9))
       })
     )
   const known = new Set([...notes, ...todoLists].map((d) => d.id))
   const widgets = arr(s.widgets)
     .map(obj)
-    .filter((w) => str(w.id) && (w.kind === 'calc' || known.has(str(w.refId))))
+    .filter((w) => str(w.id) && (['calc', 'timer', 'counter'].includes(str(w.kind)) || known.has(str(w.refId))))
     .map(
       (w): Widget => ({
         id: str(w.id),
-        kind: oneOf(w.kind, ['note', 'todo', 'calc'], 'note'),
+        kind: oneOf(w.kind, WIDGET_KINDS, 'note'),
         refId: str(w.refId),
         x: num(w.x, 80),
         y: num(w.y, 80),
@@ -195,11 +261,15 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
     currentNotebookId: notebook(s.currentNotebookId),
     notes,
     todoLists,
+    timers,
+    counters,
+    trash,
     widgets,
     settings: normalizeSettings(s.settings, lang)
   }
 }
 
 export function referencedImages(state: AppState): Set<string> {
-  return new Set(state.notes.flatMap((n) => n.elements.flatMap((e) => (e.type === 'image' ? [e.file] : []))))
+  const deleted = state.trash.flatMap(({ document }) => (document.kind === 'note' ? [document.note] : []))
+  return new Set([...state.notes, ...deleted].flatMap((n) => n.elements.flatMap((e) => (e.type === 'image' ? [e.file] : []))))
 }
