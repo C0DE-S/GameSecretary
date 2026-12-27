@@ -129,7 +129,7 @@ export interface Counter {
   target: number
 }
 
-export const WIDGET_KINDS = ['note', 'todo', 'calc', 'timer', 'counter'] as const
+export const WIDGET_KINDS = ['note', 'todo', 'calc', 'timer', 'counter', 'web'] as const
 export type WidgetKind = (typeof WIDGET_KINDS)[number]
 
 export interface Widget {
@@ -161,7 +161,7 @@ export const SIDES = ['bottom', 'top', 'left', 'right'] as const
 export type Side = (typeof SIDES)[number]
 
 /** What the menu can show between the notebook and the close button. */
-export const MENU_ITEMS = ['note', 'todo', 'calc', 'timer', 'counter', 'capture', 'clock'] as const
+export const MENU_ITEMS = ['note', 'todo', 'calc', 'timer', 'counter', 'web', 'capture', 'clock'] as const
 export type MenuItem = (typeof MENU_ITEMS)[number]
 
 export interface Settings {
@@ -185,6 +185,16 @@ export interface Settings {
   welcomed: boolean
 }
 
+/** Keeps the cookies of web pages apart from the overlay. */
+export const WEB_PARTITION = 'persist:web'
+
+export interface Bookmark {
+  id: string
+  notebookId: string
+  title: string
+  url: string
+}
+
 /** A deleted note, list or counter, kept for a while. */
 export interface Trashed {
   deletedAt: number
@@ -201,6 +211,9 @@ export interface AppState {
   todoLists: TodoList[]
   timers: Timer[]
   counters: Counter[]
+  bookmarks: Bookmark[]
+  /** The page in the browser, or empty for its start page. */
+  webUrl: string
   trash: Trashed[]
   /** Open windows, back to front. */
   widgets: Widget[]
@@ -232,6 +245,8 @@ export type OverlayEvent =
   | { type: 'ring'; id: string }
   | { type: 'game'; game: Game }
   | { type: 'error'; code: 'capture' | 'save' }
+  | { type: 'webEscape' }
+  | { type: 'webDownload' }
   | { type: 'flush' }
 
 export interface Bootstrap {
@@ -259,6 +274,9 @@ export interface GsApi {
   discardShot(): void
   saveImage(data: ArrayBuffer): Promise<ImageRef | null>
   openDataFolder(): void
+  openExternal(url: string): void
+  /** Forgets cookies and other traces of web pages. */
+  clearWebData(): Promise<void>
   /** Null when the user cancels. */
   exportData(): Promise<boolean | null>
   importData(): Promise<boolean | null>

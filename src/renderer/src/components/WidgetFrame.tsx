@@ -19,8 +19,9 @@ import { CounterPanel } from './CounterPanel'
 import { NoteBoard } from './NoteBoard'
 import { TimerPanel } from './TimerPanel'
 import { TodoPanel } from './TodoPanel'
+import { WebPanel } from './WebPanel'
 
-const MIN = { note: [320, 220], todo: [290, 200], calc: [250, 380], timer: [290, 180], counter: [290, 160] } as const
+const MIN = { note: [320, 220], todo: [290, 200], calc: [250, 380], timer: [290, 180], counter: [290, 160], web: [360, 260] } as const
 const EDGE = 12
 const SNAP = 10
 
@@ -33,7 +34,13 @@ function snap(position: number, size: number, screen: number): number {
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
 
-export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number; viewport: [number, number] }): ReactNode {
+export function WidgetFrame({ widget, z, viewport, hidden = false }: {
+  widget: Widget
+  z: number
+  viewport: [number, number]
+  /** Out of sight, but kept as it is. */
+  hidden?: boolean
+}): ReactNode {
   const t = useT()
   const active = useApp((s) => s.mode === 'active')
   const previewing = useApp((s) => s.previewing)
@@ -54,7 +61,7 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
     ? noteTitle(note) || t('untitledNote')
     : widget.kind === 'todo'
       ? t('untitledTodo')
-      : t(widget.kind as 'calc' | 'timer' | 'counter')
+      : t(widget.kind as 'calc' | 'timer' | 'counter' | 'web')
 
   const startMove = (e: PointerEvent): void => {
     if (e.button !== 0 || (e.target as Element).closest('button, input')) return
@@ -91,7 +98,7 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
       data-widget={widget.kind}
       aria-label={title || fallback}
       // Over the game, a window takes no more room than its contents need.
-      style={{ left: x, ...(active || !atBottom ? { top: y } : { bottom: vh - y - h }), width: w, height: active ? h : 'auto', maxHeight: h, zIndex: z, opacity: active && previewing !== widget.id ? 1 : widget.opacity }}
+      style={{ left: x, ...(active || !atBottom ? { top: y } : { bottom: vh - y - h }), width: w, height: active || widget.kind === 'web' ? h : 'auto', maxHeight: h, zIndex: z, visibility: hidden ? 'hidden' : undefined, opacity: active && previewing !== widget.id ? 1 : widget.opacity }}
       onPointerDownCapture={() => active && focusWidget(widget.id)}
     >
       {active ? (
@@ -147,12 +154,13 @@ export function WidgetFrame({ widget, z, viewport }: { widget: Widget; z: number
           />
         </label>
       )}
-      <div className={active ? 'min-h-0 flex-1' : 'flex min-h-0 flex-col pb-1.5 *:min-h-0'}>
+      <div className={active || widget.kind === 'web' ? 'min-h-0 flex-1' : 'flex min-h-0 flex-col pb-1.5 *:min-h-0'}>
         {note && <NoteBoard note={note} />}
         {list && <TodoPanel list={list} />}
         {widget.kind === 'calc' && <Calculator />}
         {widget.kind === 'timer' && <TimerPanel />}
         {widget.kind === 'counter' && <CounterPanel />}
+        {widget.kind === 'web' && <WebPanel widgetId={widget.id} hidden={hidden} />}
       </div>
       {active && (
         <>

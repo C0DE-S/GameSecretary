@@ -5,6 +5,7 @@ import {
   SIDES,
   WIDGET_KINDS,
   type AppState,
+  type Bookmark,
   type Counter,
   type HotkeyAction,
   type Lang,
@@ -19,6 +20,7 @@ import {
   type Trashed,
   type Widget
 } from './types'
+import { isWebUrl } from './web'
 
 export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   toggle: 'Control+Alt+G',
@@ -65,6 +67,8 @@ export function defaultState(lang: Lang): AppState {
     todoLists: [],
     timers: [],
     counters: [],
+    bookmarks: [],
+    webUrl: '',
     trash: [],
     widgets: [],
     settings: defaultSettings(lang)
@@ -253,10 +257,14 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
   const counters = arr(s.counters)
     .map(toCounter)
     .filter((c) => c !== null)
+  const bookmarks = arr(s.bookmarks)
+    .map(obj)
+    .filter((b) => str(b.id) && isWebUrl(b.url))
+    .map((b): Bookmark => ({ id: str(b.id), notebookId: notebook(b.notebookId), title: str(b.title), url: str(b.url) }))
   const known = new Set([...notes, ...todoLists].map((d) => d.id))
   const widgets = arr(s.widgets)
     .map(obj)
-    .filter((w) => str(w.id) && (['calc', 'timer', 'counter'].includes(str(w.kind)) || known.has(str(w.refId))))
+    .filter((w) => str(w.id) && (['calc', 'timer', 'counter', 'web'].includes(str(w.kind)) || known.has(str(w.refId))))
     .map(
       (w): Widget => ({
         id: str(w.id),
@@ -278,6 +286,8 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
     todoLists,
     timers,
     counters,
+    bookmarks,
+    webUrl: isWebUrl(s.webUrl) ? s.webUrl : '',
     trash,
     widgets,
     settings: normalizeSettings(s.settings, lang)

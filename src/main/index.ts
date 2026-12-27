@@ -35,6 +35,8 @@ import {
   type OverlayEvent,
   type Settings
 } from '../shared/types'
+import { isWebUrl } from '../shared/web'
+import { setUpBrowser } from './browser'
 import { createFrontWindow, type Rect } from './front-window'
 import { Storage } from './storage'
 
@@ -52,7 +54,9 @@ let tray: Tray | undefined
 let storage: Storage
 let state: AppState
 let recovered = false
+/** From replacing the data until the page has taken it over. */
 let restored = false
+let copiedOn = ''
 let failedHotkeys: HotkeyAction[] = []
 
 let mode: Mode = 'passive'
@@ -319,12 +323,15 @@ async function showBriefly(ms = 2300): Promise<void> {
 // ---- Timers ---------------------------------------------------------------
 
 let ringing: NodeJS.Timeout | undefined
+/** Set once the first screen is there. A message shown before would be hidden again right away. */
+let started = false
 /** When each timer rang last, as the page needs a moment to report back. */
 const rang = new Map<string, number>()
 
 /** Timers run here, because Windows slows down a page that cannot be seen. */
 function scheduleRings(): void {
   clearTimeout(ringing)
+  if (!started) return
   const waiting = state.timers.filter((timer) => dueAt(timer) !== rang.get(timer.id))
   const next = Math.min(...waiting.map(dueAt))
   if (next === Infinity) return
@@ -437,25 +444,31 @@ function replaceState(next: AppState): boolean {
 function registerIpc(): void {
   const lang = (): Lang => state.settings.lang
 
-  let started = false
+  let loaded = false
   ipcMain.handle('bootstrap', () => {
     // After a crash the new page knows nothing yet, so bring it to where the old one was.
-    if (started) {
+    if (loaded) {
       shot = undefined
       setImmediate(() => {
         if (game) send({ type: 'game', game })
         void setMode(mode)
       })
     }
-    started = true
+    loaded = true
     const result = { state, failedHotkeys, version: app.getVersion(), recovered, restored }
     restored = false
     return result
   })
   ipcMain.handle('save', (_e, next: unknown) => {
+    // The page about to be replaced still has the old data.
+    if (restored) return true
     state = normalizeState(next, lang())
     scheduleRings()
     try {
+      // The first change of a day, for those who never restart the app.
+      const today = new Date().toDateString()
+      if (today !== copiedOn) storage.keepCopy(new Date())
+      copiedOn = today
       storage.save(state)
       return true
     } catch (error) {
@@ -530,6 +543,10 @@ function registerIpc(): void {
     const backup = storage.readBackup(name, lang())
     return backup !== null && replaceState(backup)
   })
+  ipcMain.on('openExternal', (_e, url: unknown) => {
+    // The other browser would open below the overlay.
+    if (isWebUrl(url)) void deactivate(false).then(() => shell.openExternal(url))
+  })
   ipcMain.on('openDataFolder', () => {
     void deactivate().then(() => shell.openPath(storage.dir))
   })
@@ -563,8 +580,21 @@ function createWindow(): Promise<void> {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      webviewTag: true
     }
+  })
+  const web = setUpBrowser(win.webContents, {
+    onEscape: () => {
+      send({ type: 'webEscape' })
+      // After the page let go of the browser, or it would keep the keyboard.
+      setTimeout(() => win.webContents.focus(), 50)
+    },
+    onDownload: () => send({ type: 'webDownload' })
+  })
+  ipcMain.handle('clearWebData', async () => {
+    await web.clearStorageData()
+    await web.clearCache()
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
@@ -631,6 +661,7 @@ else {
     watchGame()
     await setMode(process.argv.includes('--hidden') ? 'passive' : 'active')
     // Last, as a timer that ran out in the meantime shows its message now.
+    started = true
     scheduleRings()
   })
 }

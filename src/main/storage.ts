@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { IMAGE_FILE, defaultState, normalizeState, referencedImages } from '../shared/state'
 import type { AppState, Lang } from '../shared/types'
 import { readZip, writeZip } from './zip'
 
 const KEEP_BACKUPS = 14
+const KEEP_EXTRA = 5
 const BACKUP_FILE = /^\d{4}-\d\d-\d\d(_\d{6})?\.json$/
 const KEEP_UNUSED_IMAGES_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -61,13 +62,17 @@ export class Storage {
 
   /** Copies the data as it is now: once a day, or right away with `extra`. Older copies are removed. */
   keepCopy(now: Date, extra = false): void {
-    if (this.read(this.file) === undefined) return
     const two = (n: number): string => String(n).padStart(2, '0')
     const day = [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join('-')
     const time = extra ? `_${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join('')}` : ''
     const path = join(this.backupDir, `${day}${time}.json`)
-    if (!existsSync(path)) copyFileSync(this.file, path)
-    for (const old of this.backups().slice(KEEP_BACKUPS)) rmSync(join(this.backupDir, old), { force: true })
+    if (existsSync(path) || this.read(this.file) === undefined) return
+    copyFileSync(this.file, path)
+    // Counted apart, so that going back and forth does not push out the daily ones.
+    const isExtra = (name: string): boolean => name.includes('_')
+    const all = this.backups()
+    const old = [...all.filter((n) => !isExtra(n)).slice(KEEP_BACKUPS), ...all.filter(isExtra).slice(KEEP_EXTRA)]
+    for (const name of old) rmSync(join(this.backupDir, name), { force: true })
   }
 
   /** The names of the copies, newest first. */
@@ -93,18 +98,28 @@ export class Storage {
         if (image) yield [`images/${name}`, image]
       }
     }
-    await writeZip(path, entries())
+    // Finished elsewhere first, so that a full disk does not cost an earlier file of the same name.
+    const temp = `${path}.tmp`
+    try {
+      await writeZip(temp, entries())
+      await rename(temp, path)
+    } catch (error) {
+      await rm(temp, { force: true })
+      throw error
+    }
   }
 
   /** Unpacks such a file. The pictures are added to the ones here, and the rest is returned. */
   async importFrom(path: string, lang: Lang): Promise<AppState> {
-    const files = await readZip(path)
-    const data = files.get('data.json')
-    const value: unknown = data && JSON.parse(data().toString('utf8'))
-    if (!isData(value)) throw new Error('Not a GameSecretary file')
-    for (const [name, read] of files) {
-      if (name.startsWith('images/') && IMAGE_FILE.test(basename(name))) await writeFile(join(this.imageDir, basename(name)), read())
-    }
+    let value: unknown
+    await readZip(path, async (names, read) => {
+      if (names.includes('data.json')) value = JSON.parse((await read('data.json')).toString('utf8'))
+      if (!isData(value)) throw new Error('Not a GameSecretary file')
+      for (const name of names) {
+        const file = basename(name)
+        if (name === `images/${file}` && IMAGE_FILE.test(file)) await writeFile(join(this.imageDir, file), await read(name))
+      }
+    })
     return normalizeState(value, lang)
   }
 

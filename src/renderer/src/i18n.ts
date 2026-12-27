@@ -206,7 +206,27 @@ const ja = {
   exported: 'ファイルに保存しました',
   errorExport: 'ファイルに保存できませんでした。別の場所を選んでください。',
   errorImport: '読み込めませんでした。今の内容は変わっていません。',
-  dataReplaced: '内容を入れ替えました'
+  dataReplaced: '内容を入れ替えました',
+  web: 'ブラウザ',
+  webBack: '戻る',
+  webForward: '進む',
+  webReload: '再読み込み',
+  webStop: '読み込みをやめる',
+  webHome: '最初の画面',
+  webAddress: '検索、またはアドレスを入力',
+  webMark: 'お気に入りに追加',
+  webUnmark: 'お気に入りから外す',
+  webExternal: 'いつものブラウザで開く',
+  webProblem: 'ページを開けませんでした。',
+  webGuide: '「{name}」の攻略を検索',
+  webGuideQuery: '{name} 攻略',
+  webEmpty: '攻略サイトなどを、ゲームの上で見られます。よく見るページは星のボタンでお気に入りに追加できます。',
+  webMarksHint: 'お気に入りはノートごとに分かれます。',
+  webDownload: 'ダウンロードは、いつものブラウザで開いて行ってください。',
+  webData: 'ブラウザの閲覧データ',
+  webDataHint: 'ログイン情報やCookieなどを消します。',
+  webDataClear: '消す',
+  webDataCleared: '閲覧データを消しました'
 }
 
 export type Key = keyof typeof ja
@@ -417,7 +437,27 @@ const en: Record<Key, string> = {
   exported: 'Saved to the file',
   errorExport: 'Couldn’t save the file. Please choose another place.',
   errorImport: 'Couldn’t load that. Nothing has changed.',
-  dataReplaced: 'Your data was replaced'
+  dataReplaced: 'Your data was replaced',
+  web: 'Browser',
+  webBack: 'Back',
+  webForward: 'Forward',
+  webReload: 'Reload',
+  webStop: 'Stop loading',
+  webHome: 'Start page',
+  webAddress: 'Search or enter an address',
+  webMark: 'Add to favorites',
+  webUnmark: 'Remove from favorites',
+  webExternal: 'Open in your usual browser',
+  webProblem: 'Couldn’t open the page.',
+  webGuide: 'Search guides for “{name}”',
+  webGuideQuery: '{name} guide',
+  webEmpty: 'View guides on top of your game. Use the star to keep pages you need often.',
+  webMarksHint: 'Each notebook has its own favorites.',
+  webDownload: 'To download files, open the page in your usual browser.',
+  webData: 'Browsing data',
+  webDataHint: 'Removes sign-ins, cookies and the like.',
+  webDataClear: 'Clear',
+  webDataCleared: 'Browsing data cleared'
 }
 
 const dictionaries = { ja, en }

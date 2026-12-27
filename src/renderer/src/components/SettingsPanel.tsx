@@ -102,6 +102,7 @@ const ITEM_NAMES: Record<MenuItem, Key> = {
   calc: 'calc',
   timer: 'timer',
   counter: 'counter',
+  web: 'web',
   capture: 'dockCapture',
   clock: 'clock'
 }
@@ -447,6 +448,13 @@ function General(): ReactNode {
         }}
       />
       <Backup />
+      <Row label={t('webData')} hint={t('webDataHint')}>
+        {(id) => (
+          <button id={id} type="button" className="btn btn-sm" onClick={() => void window.gs.clearWebData().then(() => toast('webDataCleared'))}>
+            {t('webDataClear')}
+          </button>
+        )}
+      </Row>
       <div className="flex items-center gap-4 border-t border-base-300 pt-4">
         <p className="flex-1 text-sm text-base-content/70">{t('quitHint')}</p>
         <button type="button" className="btn btn-sm" onClick={() => window.gs.quit()}>
