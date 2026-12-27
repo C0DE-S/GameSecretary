@@ -189,6 +189,18 @@ test('shapes are drawn, reshaped, moved, erased and undone', async () => {
   await expect(page.locator('[data-shape]')).toHaveCount(1)
   await page.keyboard.press('Control+z')
   await expect(page.locator('[data-shape]')).toHaveCount(2)
+  // It stops at the edge, where it can still be taken hold of.
+  await page.locator('[data-tool=select]').click()
+  await drag(150, 90, -300, -300)
+  await expect.poll(shape).toMatchObject({ from: [0, 0], to: [160, 120] })
+  // Going back to where the drag began leaves nothing behind.
+  await page.locator('[data-tool=shape]').click()
+  await page.mouse.move(board.x + 250, board.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(board.x + 300, board.y + 230)
+  await page.mouse.move(board.x + 250, board.y + 200)
+  await page.mouse.up()
+  await expect(page.locator('[data-shape]')).toHaveCount(2)
 })
 
 test('panels stay within a small screen at the largest size', async () => {

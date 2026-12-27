@@ -23,6 +23,7 @@ import trayIcon from '../../build/icon.png?asset'
 import { identifyGame } from '../shared/game'
 import { dueAt } from '../shared/time'
 import { IMAGE_FILE, normalizeSettings, normalizeState } from '../shared/state'
+import { virtualKey } from './virtual-key'
 import {
   HOTKEY_ACTIONS,
   type AppState,
@@ -383,13 +384,31 @@ const hotkeyHandlers: Record<HotkeyAction, () => void> = {
   timer: () => send({ type: 'timer' })
 }
 
+/** Holding a shortcut down sends it again and again. Only the first one counts until the key is let go. */
+const heldKeys = new Set<number>()
+function oncePerPress(accelerator: string, run: () => void): () => void {
+  const key = virtualKey(accelerator)
+  return () => {
+    if (heldKeys.has(key)) return
+    if (frontWindow.isKeyDown(key)) {
+      heldKeys.add(key)
+      const timer = setInterval(() => {
+        if (frontWindow.isKeyDown(key)) return
+        clearInterval(timer)
+        heldKeys.delete(key)
+      }, 15)
+    }
+    run()
+  }
+}
+
 function registerHotkeys(): void {
   globalShortcut.unregisterAll()
   failedHotkeys = HOTKEY_ACTIONS.filter((action) => {
     const accelerator = state.settings.hotkeys[action]
     if (!accelerator) return false
     try {
-      return !globalShortcut.register(accelerator, hotkeyHandlers[action])
+      return !globalShortcut.register(accelerator, oncePerPress(accelerator, hotkeyHandlers[action]))
     } catch {
       return true
     }

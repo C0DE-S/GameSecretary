@@ -110,6 +110,9 @@ function shapeOutline({ shape, from: [x1, y1], to: [x2, y2] }: ShapeElement): Po
   return [[x1, y1, 0], [x2, y2, 0]]
 }
 
+/** Too small to see, or to take hold of again. */
+const isTiny = ({ from, to }: Pick<ShapeElement, 'from' | 'to'>): boolean => Math.hypot(to[0] - from[0], to[1] - from[1]) < 4
+
 /** The end of a shape drawn with Shift: steps of 45 degrees, or equal sides. */
 function straighten(kind: ShapeKind, [x1, y1]: [number, number], [x2, y2]: [number, number]): [number, number] {
   const [dx, dy] = [x2 - x1, y2 - y1]
@@ -131,7 +134,13 @@ function touchesLine(s: StrokeElement | ShapeElement, x: number, y: number, radi
   return s.points.some((p, i) => distanceToSegment(x, y, s.points[Math.max(0, i - 1)], p) <= reach)
 }
 
+/** Moves an element, but never past the left or top edge, where it could not be reached again. */
 function moveElement<T extends NoteElement>(e: T, dx: number, dy: number): T {
+  if (e.type === 'stroke' || e.type === 'shape') {
+    const points = e.type === 'stroke' ? e.points : [e.from, e.to]
+    dx = Math.max(dx, -points.reduce((least, p) => Math.min(least, p[0]), Infinity))
+    dy = Math.max(dy, -points.reduce((least, p) => Math.min(least, p[1]), Infinity))
+  }
   if (e.type === 'shape') return { ...e, from: [e.from[0] + dx, e.from[1] + dy], to: [e.to[0] + dx, e.to[1] + dy] }
   return e.type === 'stroke'
     ? { ...e, points: e.points.map(([x, y, p]): Point => [x + dx, y + dy, p]) }
@@ -415,7 +424,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
   const drawShape = (e: PointerEvent): void => {
     const at = (ev: { clientX: number; clientY: number }): [number, number] => {
       const [x, y] = locate(ev)
-      return [Math.round(x), Math.round(y)]
+      return [Math.max(0, Math.round(x)), Math.max(0, Math.round(y))]
     }
     const from = at(e)
     const shape: ShapeElement = { id: newId(), type: 'shape', shape: shapeKind, color: penColor, size: PEN_SIZES[sizeIndex], from, to: from }
@@ -427,7 +436,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
       },
       (moved) => {
         setDraft(null)
-        if (!moved) return
+        if (!moved || isTiny(shape)) return
         checkpoint(note.id)
         setElements(note.id, (els) => [...els, shape])
       }
@@ -441,10 +450,11 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     const fixed = shape[end === 'to' ? 'from' : 'to']
     let started = false
     trackDrag(e, (dx, dy, ev) => {
+      const free: [number, number] = [Math.max(0, Math.round(x + dx / zoom)), Math.max(0, Math.round(y + dy / zoom))]
+      const point = ev.shiftKey ? straighten(shape.shape, fixed, free) : free
+      if (isTiny({ from: fixed, to: point })) return
       if (!started) checkpoint(note.id)
       started = true
-      const free: [number, number] = [Math.round(x + dx / zoom), Math.round(y + dy / zoom)]
-      const point = ev.shiftKey ? straighten(shape.shape, fixed, free) : free
       setElements(note.id, (els) => els.map((el) => (el.id === shape.id ? { ...shape, [end]: point } : el)))
     })
   }
