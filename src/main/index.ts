@@ -37,7 +37,7 @@ import {
   type Settings
 } from '../shared/types'
 import { isWebUrl } from '../shared/web'
-import { setUpBrowser } from './browser'
+import { endStuckPages, setUpBrowser } from './browser'
 import { createFrontWindow, type Rect } from './front-window'
 import { Storage } from './storage'
 
@@ -146,7 +146,7 @@ async function deactivate(giveBack = true): Promise<void> {
   if (!giveBack) keyboardOwed = false
   const token = renderToken + 1
   const hasPins = await renderMode('passive')
-  if (token !== renderToken) return
+  if (token !== renderToken || win.isDestroyed()) return
   // Hand the keyboard back while this window still has it: only then does Windows allow it.
   if (keyboardOwed) frontWindow.restore()
   keyboardOwed = false
@@ -534,6 +534,10 @@ function registerIpc(): void {
     const image = nativeImage.createFromBuffer(Buffer.from(data))
     return image.isEmpty() ? null : storeImage(image)
   })
+  ipcMain.handle('readImage', (_e, file: string) =>
+    IMAGE_FILE.test(file) ? readFile(join(storage.imageDir, file)).catch(() => null) : null
+  )
+  ipcMain.handle('endStuckPages', () => endStuckPages(win.webContents))
   const filters = [{ name: 'GameSecretary', extensions: ['zip'] }]
   ipcMain.handle('exportData', async () => {
     const day = new Date().toLocaleDateString('sv')
@@ -607,7 +611,9 @@ function createWindow(): Promise<void> {
     onEscape: () => {
       send({ type: 'webEscape' })
       // After the page let go of the browser, or it would keep the keyboard.
-      setTimeout(() => win.webContents.focus(), 50)
+      setTimeout(() => {
+        if (mode === 'active' && !win.isDestroyed()) win.webContents.focus()
+      }, 50)
     },
     onDownload: () => send({ type: 'webDownload' })
   })
@@ -632,6 +638,11 @@ function createWindow(): Promise<void> {
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => void activate())
+  // Electron would show a message box, which stops the game and keeps the app from ending.
+  process.on('uncaughtException', (error) => {
+    console.error(error)
+    if (quitting) app.exit()
+  })
   app.on('before-quit', (e) => {
     if (quitting || !win || win.isDestroyed()) return
     // Let the page hand over unsaved changes first.
@@ -682,5 +693,8 @@ else {
     // Last, as a timer that ran out in the meantime shows its message now.
     started = true
     scheduleRings()
+  }).catch((error: unknown) => {
+    dialog.showErrorBox('GameSecretary', String(error))
+    app.exit(1)
   })
 }

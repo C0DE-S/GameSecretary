@@ -2,9 +2,9 @@ import type { WebviewTag } from 'electron'
 import { ArrowLeft, ArrowRight, ExternalLink, Home, RotateCw, Search, Star, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { WEB_PARTITION } from '../../../shared/types'
-import { toWebUrl } from '../../../shared/web'
+import { searchUrl, toWebUrl } from '../../../shared/web'
 import { useT } from '../i18n'
-import { currentNotebook, deleteBookmark, focusWidget, setWebUrl, shownBookmarks, toggleBookmark, useApp } from '../store'
+import { browser, currentNotebook, deleteBookmark, focusWidget, setWebUrl, shownBookmarks, toggleBookmark, useApp } from '../store'
 import { IconButton } from './common'
 
 export function WebPanel({ widgetId, hidden }: { widgetId: string; hidden: boolean }): ReactNode {
@@ -20,18 +20,37 @@ export function WebPanel({ widgetId, hidden }: { widgetId: string; hidden: boole
   const [problem, setProblem] = useState('')
   const [[back, forward], setHistory] = useState([false, false])
   const view = useRef<WebviewTag>(null)
+  /** The words that were taken for an address, in case they were meant as a search. */
+  const [typed, setTyped] = useState('')
+
+  const last = useRef(0)
+  /** Goes on from the current page, even when that one hangs. Only the latest wish counts. */
+  const leave = (go: () => void): void => {
+    const wish = ++last.current
+    void window.gs.endStuckPages().then(() => wish === last.current && view.current && go())
+  }
 
   const open = (input: string): void => {
     const next = toWebUrl(input)
     setDraft(null)
     if (!next) return
     setProblem('')
+    setTyped(/^https?:/i.test(input) ? '' : input.trim())
     // Fails for reasons that did-fail-load reports as well.
-    if (start) void view.current?.loadURL(next).catch(() => undefined)
+    if (start) leave(() => void view.current?.loadURL(next).catch(() => undefined))
     else setStart(next)
     setWebUrl(next)
   }
+  useEffect(() => {
+    browser.open = open
+    return () => {
+      browser.open = null
+    }
+  })
+  const reload = (): void => leave(() => view.current?.reload())
+
   const goHome = (): void => {
+    last.current++
     setStart('')
     setWebUrl('')
     setTitle('')
@@ -62,6 +81,11 @@ export function WebPanel({ widgetId, hidden }: { widgetId: string; hidden: boole
       'did-start-loading': began,
       'did-stop-loading': () => setLoading(false),
       'did-fail-load': failed,
+      'render-process-gone': () => {
+        setLoading(false)
+        setTyped('')
+        setProblem(t('webCrashed'))
+      },
       'page-title-updated': (e: { title: string }) => setTitle(e.title),
       focus: () => focusWidget(widgetId)
     }
@@ -72,11 +96,20 @@ export function WebPanel({ widgetId, hidden }: { widgetId: string; hidden: boole
     }
   }, [start !== '', widgetId]) // eslint-disable-line
 
-  // A video nobody can see should not go on talking.
+  // A page nobody can see should not go on making sounds, nor begin to.
   useEffect(() => {
-    if (!hidden || !view.current) return
-    void view.current.executeJavaScript(`document.querySelectorAll('video, audio').forEach((m) => m.pause())`).catch(() => undefined)
-  }, [hidden])
+    const el = view.current
+    if (!start || !el) return
+    const mute = (): void => el.setAudioMuted(hidden)
+    try {
+      mute()
+    } catch {
+      // There is no page yet.
+    }
+    el.addEventListener('dom-ready', mute)
+    if (hidden) void el.executeJavaScript(`document.querySelectorAll('video, audio').forEach((m) => m.pause())`).catch(() => undefined)
+    return () => void el.removeEventListener('dom-ready', mute)
+  }, [hidden, start !== '']) // eslint-disable-line
 
   return (
     <div className="flex h-full flex-col">
@@ -89,13 +122,13 @@ export function WebPanel({ widgetId, hidden }: { widgetId: string; hidden: boole
             ;(document.activeElement as HTMLElement | null)?.blur()
           }}
         >
-          <IconButton icon={ArrowLeft} label={t('webBack')} disabled={!back} onClick={() => view.current?.goBack()} />
-          <IconButton icon={ArrowRight} label={t('webForward')} disabled={!forward} onClick={() => view.current?.goForward()} />
+          <IconButton icon={ArrowLeft} label={t('webBack')} disabled={!back} onClick={() => leave(() => view.current?.goBack())} />
+          <IconButton icon={ArrowRight} label={t('webForward')} disabled={!forward} onClick={() => leave(() => view.current?.goForward())} />
           <IconButton
             icon={loading ? X : RotateCw}
             label={t(loading ? 'webStop' : 'webReload')}
             disabled={!start}
-            onClick={() => (loading ? view.current?.stop() : view.current?.reload())}
+            onClick={() => (loading ? view.current?.stop() : reload())}
           />
           <IconButton icon={Home} label={t('webHome')} disabled={!start} onClick={goHome} />
           <input
@@ -137,6 +170,18 @@ export function WebPanel({ widgetId, hidden }: { widgetId: string; hidden: boole
           <div className="absolute inset-0 grid place-content-center gap-2 bg-base-100 p-4 text-center" role="alert">
             <p>{t('webProblem')}</p>
             <p className="text-sm text-base-content/70">{problem}</p>
+            {active && (
+              <div className="mt-1 flex justify-center gap-2">
+                <button type="button" className="btn btn-sm" onClick={reload}>
+                  {t('webRetry')}
+                </button>
+                {typed && (
+                  <button type="button" className="btn btn-sm" onClick={() => open(searchUrl(typed))}>
+                    {t('webSearchFor', { words: typed.length > 24 ? `${typed.slice(0, 24)}…` : typed })}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -273,7 +273,10 @@ export interface GsApi {
   cropShot(shotId: string, rect: CropRect): Promise<ImageRef | null>
   discardShot(): void
   saveImage(data: ArrayBuffer): Promise<ImageRef | null>
+  readImage(file: string): Promise<ArrayBuffer | null>
   openDataFolder(): void
+  /** To be awaited before leaving a web page. */
+  endStuckPages(): Promise<void>
   openExternal(url: string): void
   /** Forgets cookies and other traces of web pages. */
   clearWebData(): Promise<void>
