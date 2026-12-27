@@ -35,5 +35,8 @@
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "zustand": "^5.1.1"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
   }
 }

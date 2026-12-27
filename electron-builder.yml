@@ -5,6 +5,7 @@ directories:
 files:
   - out/**
   - package.json
+  - '!node_modules/koffi/{doc,src,vendor,lib/native}/**'
 electronLanguages: [en-US, ja]
 win:
   icon: build/icon.png
@@ -15,3 +16,5 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+asarUnpack:
+  - '**/*.node'

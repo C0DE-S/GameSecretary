@@ -12,7 +12,7 @@ async function launch(): Promise<void> {
   ;({ app, page } = await launchApp(dir))
 }
 
-const dataFile = (): string => join(dir, 'data.json')
+const dataFile = (): string => join(dir, 'data', 'data.json')
 const saved = (): AppState => JSON.parse(readFileSync(dataFile(), 'utf8')) as AppState
 const button = (name: string | RegExp) => page.getByRole('button', { name })
 const drag = async (from: [number, number], to: [number, number], steps = 12): Promise<void> => {
@@ -115,7 +115,7 @@ test('hotkeys open, close and take a screenshot while the overlay is closed', as
   await setMode(page, 'passive')
   await expect.poll(async () => (await windowState(app)).visible).toBe(false)
   pressHotkey('d')
-  await expect.poll(() => readdirSync(join(dir, 'images')).length).toBe(1)
+  await expect.poll(() => readdirSync(join(dir, 'data', 'images')).length).toBe(1)
   // Taking it must not bring anything up over the game.
   expect((await windowState(app)).visible).toBe(false)
 

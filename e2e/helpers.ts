@@ -51,7 +51,9 @@ export function clickWindows(x: number, y: number): void {
   powershell(
     [
       USER32,
-      `[W.U]::SetCursorPos(${x}, ${y}) | Out-Null; Start-Sleep -Milliseconds 150`,
+      `[W.U]::SetCursorPos(${x}, ${y}) | Out-Null`,
+      // Jumping there sends no movement to other programs, so nudge the mouse like a hand would.
+      ...[1, -1, 1, -1].map((d) => `[W.U]::mouse_event(1, [uint32]'0x${(d >>> 0).toString(16)}', 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60`),
       ...[2, 4].map((f) => `[W.U]::mouse_event(${f}, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50`)
     ].join('\n')
   )

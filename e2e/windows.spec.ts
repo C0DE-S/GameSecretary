@@ -15,14 +15,21 @@ let dir: string
 
 const gameLog = (): string => (existsSync(log) ? readFileSync(log, 'utf8') : '')
 
-/** Photographs the real desktop, so it shows what the compositor puts on the screen. */
-function photograph(name: string): void {
+/** SteelBlue, the color of the stand-in game. */
+const GAME_COLOR = '70,130,180'
+
+/** Photographs the real desktop and returns the colors (red, green, blue) at the given points. */
+function photograph(name: string, points: [number, number][] = []): string[] {
   mkdirSync(SHOTS, { recursive: true })
-  powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  const colors = points.map(([x, y]) => `$c = $i.GetPixel(${Math.round(x)}, ${Math.round(y)}); "$($c.R),$($c.G),$($c.B)"`)
+  return powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-$i.Save((Join-Path (Get-Location) '${SHOTS}/${name}.png'))`)
+$i.Save((Join-Path (Get-Location) '${SHOTS}/${name}.png'))
+${colors.join('\n')}`)
+    .trim()
+    .split(/\r?\n/)
 }
 
 test.beforeEach(async () => {
@@ -51,7 +58,16 @@ test('a pinned note stays above the game while the game gets every key and click
   await expect(page.locator('[data-mode=passive]')).toBeAttached()
   await expect.poll(() => windowState(app)).toEqual({ visible: true, focusable: false, onTop: true })
   await page.waitForTimeout(500)
-  photograph('playing')
+  // What the monitor really shows: the note above the game, and the bare game beside it.
+  const [onNote, beside] = photograph('playing', [
+    [(box.x + box.width / 2) * scale, (box.y + box.height / 2) * scale],
+    [10, 10]
+  ])
+  expect(beside).toBe(GAME_COLOR)
+  expect(onNote).not.toBe(GAME_COLOR)
+  // The keyboard belongs to the game again before anything is clicked.
+  pressWindowsKeys(0x41)
+  await expect.poll(gameLog).toContain('key A')
 
   // Straight through the middle of the note.
   clickWindows(Math.round((box.x + box.width / 2) * scale), Math.round((box.y + box.height / 2) * scale))
@@ -118,9 +134,9 @@ test('screenshots show the game without the overlay on it', async () => {
   await expect.poll(async () => (await windowState(app)).focusable).toBe(false)
   await page.waitForTimeout(500)
   pressHotkey('d')
-  await expect.poll(() => readdirSync(join(dir, 'images')).length).toBe(1)
+  await expect.poll(() => readdirSync(join(dir, 'data', 'images')).length).toBe(1)
   await expect(page.locator('[data-board] img')).toHaveCount(1)
-  const file = join(dir, 'images', readdirSync(join(dir, 'images'))[0])
+  const file = join(dir, 'data', 'images', readdirSync(join(dir, 'data', 'images'))[0])
   const color = await app.evaluate(
     ({ nativeImage, screen }, [path, x, y]) => {
       const image = nativeImage.createFromPath(path as string)
@@ -135,5 +151,6 @@ test('screenshots show the game without the overlay on it', async () => {
   expect(color).toEqual([180, 130, 70])
   // The pinned note is back afterwards.
   await page.waitForTimeout(300)
-  photograph('after-screenshot')
+  const [onNote] = photograph('after-screenshot', [[box.x + box.width / 2, box.y + box.height / 2]])
+  expect(onNote).not.toBe(GAME_COLOR)
 })

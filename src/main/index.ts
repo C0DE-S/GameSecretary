@@ -30,8 +30,10 @@ import {
   type OverlayEvent,
   type Settings
 } from '../shared/types'
+import { createForeground } from './foreground'
 import { Storage } from './storage'
 
+const foreground = createForeground()
 const MAX_IMAGE_BYTES = 60 * 1024 * 1024
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -87,6 +89,7 @@ function renderMode(next: Mode): Promise<boolean> {
 }
 
 async function activate(display = targetDisplay()): Promise<void> {
+  foreground.remember(win.getNativeWindowHandle())
   const rendered = renderMode('active')
   win.setIgnoreMouseEvents(false)
   win.setFocusable(true)
@@ -98,10 +101,12 @@ async function activate(display = targetDisplay()): Promise<void> {
 }
 
 async function deactivate(): Promise<void> {
+  const wasActive = mode === 'active'
   const token = renderToken + 1
   const hasPins = await renderMode('passive')
   if (token !== renderToken) return
-  // Hiding the focused window is what hands the keyboard back to the game.
+  // Hand the keyboard back while this window still has it: only then does Windows allow it.
+  if (wasActive) foreground.restore()
   win.hide()
   win.setFocusable(false)
   if (!hasPins || !pinsVisible) return
@@ -356,12 +361,13 @@ else {
   void app.whenReady().then(async () => {
     app.setAppUserModelId('io.github.c0de-s.gamesecretary')
     Menu.setApplicationMenu(null)
-    storage = new Storage(app.getPath('userData'))
+    storage = new Storage(join(app.getPath('userData'), 'data'))
     const loaded = storage.load(app.getLocale().startsWith('ja') ? 'ja' : 'en')
     state = loaded.state
     recovered = loaded.recovered
     if (!recovered) void storage.removeUnusedImages(state).catch(console.error)
     // Otherwise Chromium downloads dictionaries from the internet.
+    session.defaultSession.setSpellCheckerLanguages([])
     session.defaultSession.setSpellCheckerEnabled(false)
     serveImages()
     registerIpc()
