@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { clickWindows, launchApp, newDataDir, powershell, pressHotkey, pressWindowsKeys, windowState } from './helpers'
+import { clickWindows, foregroundWindow, launchApp, newDataDir, powershell, pressHotkey, pressWindowsKeys, windowState } from './helpers'
 
 test.skip(process.platform !== 'win32', 'Needs a real Windows desktop')
 
@@ -37,7 +37,13 @@ test.beforeEach(async () => {
   log = join(dir, 'game.log')
   game = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'e2e/fake-game.ps1', '-Log', log])
   await expect.poll(gameLog, { timeout: 20_000 }).toContain('ready')
+  // Someone is playing: the game has the keyboard before the overlay starts.
+  clickWindows(5, 5)
+  pressWindowsKeys(0x46)
+  await expect.poll(gameLog).toContain('key F')
+  writeFileSync(log, '')
   ;({ app, page } = await launchApp(dir))
+  app.process().stderr?.on('data', (data: Buffer) => console.log(`app: ${data}`))
   await page.getByRole('button', { name: 'はじめる' }).click()
 })
 test.afterEach(async () => {
@@ -67,7 +73,7 @@ test('a pinned note stays above the game while the game gets every key and click
   expect(onNote).not.toBe(GAME_COLOR)
   // The keyboard belongs to the game again before anything is clicked.
   pressWindowsKeys(0x41)
-  await expect.poll(gameLog).toContain('key A')
+  await expect.poll(gameLog, { message: foregroundWindow() }).toContain('key A')
 
   // Straight through the middle of the note.
   clickWindows(Math.round((box.x + box.width / 2) * scale), Math.round((box.y + box.height / 2) * scale))
@@ -85,7 +91,7 @@ test('closing the overlay gives the keyboard back without a click', async () => 
   )
   console.log('Memory while closed:', metrics.join(', '))
   pressWindowsKeys(0x57)
-  await expect.poll(gameLog).toContain('key W')
+  await expect.poll(gameLog, { message: foregroundWindow() }).toContain('key W')
 
   // And opening it takes the keyboard, so typing cannot reach the game.
   pressHotkey('n')

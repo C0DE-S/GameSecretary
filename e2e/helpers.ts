@@ -59,6 +59,15 @@ export function clickWindows(x: number, y: number): void {
   )
 }
 
+/** The title and process of the window that has the keyboard, to explain a failure. */
+export function foregroundWindow(): string {
+  return powershell(`Add-Type -Name F -Namespace W -MemberDefinition '
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'
+$h = [W.F]::GetForegroundWindow(); $p = 0; [W.F]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null
+$x = Get-Process -Id $p; "$h $($x.ProcessName) $p '$($x.MainWindowTitle)'"`).trim()
+}
+
 /** Presses Ctrl+Alt+key through the operating system. */
 export function pressHotkey(key: string): void {
   if (process.platform === 'win32') pressWindowsKeys(0x11, 0x12, key.toUpperCase().charCodeAt(0))
