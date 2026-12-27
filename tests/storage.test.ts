@@ -10,7 +10,7 @@ let dir: string
 let storage: Storage
 const withTodo = (title: string): AppState => ({
   ...defaultState('ja'),
-  todoLists: [{ id: 't', notebookId: '', title, items: [{ id: 'i', text: 'x', done: true }], updatedAt: 1 }]
+  todoLists: [{ id: 't', notebookId: '', title, items: [{ id: 'i', text: 'x', done: true }], updatedAt: 1, repeat: null, resetAt: 0 }]
 })
 
 beforeEach(() => {

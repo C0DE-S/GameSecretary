@@ -21,6 +21,7 @@ import {
 } from 'electron'
 import trayIcon from '../../build/icon.png?asset'
 import { identifyGame } from '../shared/game'
+import { dueAt } from '../shared/time'
 import { IMAGE_FILE, normalizeSettings, normalizeState } from '../shared/state'
 import {
   HOTKEY_ACTIONS,
@@ -116,7 +117,7 @@ function renderMode(next: Mode): Promise<boolean> {
       resolve(hasPins)
     }
     onRendered = finish
-    send({ type: 'mode', mode: next, pinsVisible, token })
+    send({ type: 'mode', mode: next, pinsVisible, token, playedMs: game ? (played.get(game.key)?.ms ?? 0) : 0 })
   })
 }
 
@@ -172,6 +173,10 @@ function fitArea(): void {
 
 const GAME_CHECK_MS = 1000
 let game: Game | undefined
+let gameInFront = false
+/** How long each game has been played without a longer break. */
+const played = new Map<string, { ms: number; at: number }>()
+const BREAK_MS = 30 * 60 * 1000
 
 /** Tells the page when another game comes to the front. Returns true if it did. */
 function followGame(): boolean {
@@ -184,14 +189,26 @@ function followGame(): boolean {
     return rect.left <= d.x && rect.top <= d.y && rect.right >= d.x + d.width && rect.bottom >= d.y + d.height
   })
   const next = identifyGame({ ...front, fullscreen })
+  gameInFront = next !== null
   if (!next || next.key === game?.key) return false
   game = next
   send({ type: 'game', game })
   return true
 }
 
+function countPlayTime(): void {
+  if (!game || !gameInFront) return
+  const now = Date.now()
+  const last = played.get(game.key)
+  const since = last ? now - last.at : Infinity
+  // A longer step means that the computer slept or another program was used.
+  const ms = since > BREAK_MS ? 0 : last!.ms + (since < 5 * GAME_CHECK_MS ? since : 0)
+  played.set(game.key, { ms, at: now })
+}
+
 function watchGame(): void {
   setInterval(() => {
+    countPlayTime()
     // The pinned items of the new game may differ, so show the closed overlay again.
     if (mode !== 'passive' || capturing) return
     fitArea()
@@ -264,18 +281,45 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
   }
 }
 
-/** Lets the message about the new screenshot appear over the game, without taking the keyboard. */
-async function showBriefly(): Promise<void> {
-  if (win.isVisible()) return
+let briefUntil = 0
+
+/** Lets a message appear over the game, without taking the keyboard. */
+async function showBriefly(ms = 2300): Promise<void> {
+  const showing = briefUntil > 0
+  briefUntil = Math.max(briefUntil, Date.now() + ms)
+  if (showing || win.isVisible()) return
   const token = renderToken
   win.setBounds(overlayArea(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())))
   win.setIgnoreMouseEvents(true)
   win.setFocusable(false)
   raise()
   win.showInactive()
-  await wait(2200)
+  while (Date.now() < briefUntil && token === renderToken) await wait(200)
+  briefUntil = 0
   // Skip if the overlay was opened or closed in the meantime.
   if (token === renderToken && mode === 'passive') void deactivate()
+}
+
+// ---- Timers ---------------------------------------------------------------
+
+let ringing: NodeJS.Timeout | undefined
+/** When each timer rang last, as the page needs a moment to report back. */
+const rang = new Map<string, number>()
+
+/** Timers run here, because Windows slows down a page that cannot be seen. */
+function scheduleRings(): void {
+  clearTimeout(ringing)
+  const waiting = state.timers.filter((timer) => dueAt(timer) !== rang.get(timer.id))
+  const next = Math.min(...waiting.map(dueAt))
+  if (next === Infinity) return
+  // Asks again now and then, since the clock can change and the computer can sleep.
+  ringing = setTimeout(() => {
+    for (const timer of waiting.filter((x) => dueAt(x) <= Date.now())) {
+      rang.set(timer.id, dueAt(timer))
+      send({ type: 'ring', id: timer.id })
+    }
+    scheduleRings()
+  }, Math.min(60_000, Math.max(0, next - Date.now())))
 }
 
 async function storeImage(image: NativeImage): Promise<ImageRef> {
@@ -311,7 +355,9 @@ const hotkeyHandlers: Record<HotkeyAction, () => void> = {
   togglePins: () => {
     pinsVisible = !pinsVisible
     if (mode === 'passive') void deactivate()
-  }
+  },
+  counterUp: () => send({ type: 'counterUp' }),
+  timer: () => send({ type: 'timer' })
 }
 
 function registerHotkeys(): void {
@@ -372,6 +418,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('save', (_e, next: unknown) => {
     state = normalizeState(next, lang())
+    scheduleRings()
     try {
       storage.save(state)
       return true
@@ -394,6 +441,9 @@ function registerIpc(): void {
   })
   ipcMain.on('setClickThrough', (_e, through: boolean) => {
     if (mode === 'passive' && state.settings.clickablePins) win.setIgnoreMouseEvents(through, { forward: true })
+  })
+  ipcMain.on('showBriefly', (_e, ms: number) => {
+    if (mode === 'passive') void showBriefly(Math.min(10_000, ms))
   })
   ipcMain.on('capture', () => void capture('region'))
   ipcMain.handle('cropShot', async (_e, id: string, rect: CropRect) => {
@@ -444,6 +494,8 @@ function createWindow(): Promise<void> {
     icon: trayIcon,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
+      // The timer may ring before anything was clicked.
+      autoplayPolicy: 'no-user-gesture-required',
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -506,6 +558,7 @@ else {
     await createWindow()
     screen.on('display-metrics-changed', fitArea)
     watchGame()
+    scheduleRings()
     await setMode(process.argv.includes('--hidden') ? 'passive' : 'active')
   })
 }

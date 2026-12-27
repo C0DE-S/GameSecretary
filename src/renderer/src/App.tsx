@@ -8,6 +8,8 @@ import {
   ListTodo,
   Settings,
   StickyNote,
+  Tally5,
+  Timer as TimerIcon,
   type LucideIcon
 } from 'lucide-react'
 import { useEffect, useState, type PointerEvent, type ReactNode } from 'react'
@@ -15,7 +17,8 @@ import { CaptureLayer } from './components/CaptureLayer'
 import { NotebookPanel } from './components/NotebookPanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import { WidgetFrame } from './components/WidgetFrame'
-import { SIDES, type Side } from '../../shared/types'
+import { formatDuration } from '../../shared/time'
+import { SIDES, type MenuItem, type Side } from '../../shared/types'
 import { trackDrag } from './drag'
 import { hotkeyLabel } from './hotkeys'
 import { useT } from './i18n'
@@ -172,10 +175,12 @@ function Dock(): ReactNode {
   const notebook = useApp(currentNotebook)
   const playing = useApp((s) => s.game !== null)
   const togglePanel = (name: Panel): void => useApp.setState({ panel: panel === name ? null : name })
+  const hidden = useApp((s) => s.data.settings.hiddenItems)
+  const shows = (item: MenuItem): boolean => !hidden.includes(item)
   const withKey = (label: string, key: string): string => (key ? `${label} (${hotkeyLabel(key)})` : label)
   const name = notebook ? notebook.name.trim() || t('untitledNotebook') : t('shared')
   return (
-    <nav className={`panel flex gap-1 p-1.5 ${upright ? 'max-h-full w-24 flex-col overflow-y-auto' : 'items-center'}`} data-dock={side}>
+    <nav className={`panel flex gap-1 p-1.5 ${upright ? 'max-h-full w-24 flex-col overflow-y-auto' : 'max-w-full flex-wrap items-center justify-center'}`} data-dock={side}>
       <span
         className={`grid cursor-move place-items-center text-base-content/50 ${upright ? 'h-4' : 'h-12 w-4'}`}
         title={t('dockMove')}
@@ -200,11 +205,14 @@ function Dock(): ReactNode {
         {!upright && <ChevronsUpDown size="1em" className="opacity-60" />}
       </button>
       <span className={`flex-none bg-base-300 ${upright ? 'mx-2 my-1 h-px' : 'mx-1 h-8 w-px'}`} />
-      <DockButton icon={StickyNote} text={t('dockNote')} label={withKey(t('newNote'), hotkeys.newNote)} onClick={() => createNote()} />
-      <DockButton icon={ListTodo} text={t('todo')} onClick={openTodo} />
-      <DockButton icon={CalcIcon} text={t('calc')} onClick={() => openWidget('calc')} />
-      <DockButton icon={Camera} text={t('dockCapture')} label={withKey(t('capture'), hotkeys.captureRegion)} onClick={() => window.gs.capture()} />
+      {shows('note') && <DockButton icon={StickyNote} text={t('dockNote')} label={withKey(t('newNote'), hotkeys.newNote)} onClick={() => createNote()} />}
+      {shows('todo') && <DockButton icon={ListTodo} text={t('todo')} onClick={openTodo} />}
+      {shows('calc') && <DockButton icon={CalcIcon} text={t('calc')} onClick={() => openWidget('calc')} />}
+      {shows('timer') && <DockButton icon={TimerIcon} text={t('timer')} onClick={() => openWidget('timer')} />}
+      {shows('counter') && <DockButton icon={Tally5} text={t('counter')} onClick={() => openWidget('counter')} />}
+      {shows('capture') && <DockButton icon={Camera} text={t('dockCapture')} label={withKey(t('capture'), hotkeys.captureRegion)} onClick={() => window.gs.capture()} />}
       <DockButton icon={Settings} text={t('settings')} pressed={panel === 'settings'} onClick={() => togglePanel('settings')} />
+      {shows('clock') && <Clock />}
       <button
         type="button"
         className={`btn btn-primary flex-none ${upright ? 'mt-1 h-auto min-h-12 flex-col gap-0.5 px-1 py-1.5 text-xs [word-break:auto-phrase]' : 'ml-1 h-12'}`}
@@ -215,6 +223,30 @@ function Dock(): ReactNode {
         {t(playing ? 'backToGame' : 'close')}
       </button>
     </nav>
+  )
+}
+
+function Clock(): ReactNode {
+  const t = useT()
+  const lang = useApp((s) => s.data.settings.lang)
+  const playing = useApp((s) => s.game !== null)
+  const { ms, at } = useApp((s) => s.played)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  // Shifted by one unit, to show hours and minutes instead of minutes and seconds.
+  const time = formatDuration((ms + Math.max(0, now - at)) / 60)
+  return (
+    <div className="px-2 text-center leading-tight whitespace-nowrap tabular-nums">
+      <div className="font-semibold">{new Intl.DateTimeFormat(lang, { hour: 'numeric', minute: '2-digit' }).format(now)}</div>
+      {playing && (
+        <div className="text-xs text-base-content/70" title={t('playTimeHint')}>
+          {t('playTime', { time })}
+        </div>
+      )}
+    </div>
   )
 }
 

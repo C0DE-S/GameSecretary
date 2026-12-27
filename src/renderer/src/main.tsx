@@ -2,14 +2,19 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import {
   addImage,
+  countUp,
   createNote,
   followGame,
   noteTitle,
+  removeOldTrash,
+  ring,
   saveNow,
   screenshotNote,
   shownWidgets,
+  startListsOver,
   startSaving,
   toast,
+  toggleLastTimer,
   useApp
 } from './store'
 import { endDrags } from './drag'
@@ -32,7 +37,8 @@ async function start(): Promise<void> {
             window.gs.discardShot()
             endDrags()
             void saveNow()
-          } else set({ mode: 'active' })
+          } else set({ mode: 'active', played: { ms: event.playedMs, at: Date.now() } })
+          startListsOver()
           // Two frames: one to draw, one to be sure it reached the screen.
           requestAnimationFrame(() =>
             requestAnimationFrame(() => window.gs.modeRendered(event.token, shownWidgets(get().data).some((w) => w.pinned)))
@@ -50,6 +56,15 @@ async function start(): Promise<void> {
         }
         case 'game':
           followGame(event.game)
+          break
+        case 'counterUp':
+          countUp()
+          break
+        case 'timer':
+          toggleLastTimer()
+          break
+        case 'ring':
+          ring(event.id)
           break
         case 'newNote':
           createNote()
@@ -73,6 +88,10 @@ async function start(): Promise<void> {
     if (s.data.settings !== before.data.settings) applyTheme(s.data.settings)
   })
   startSaving()
+  removeOldTrash()
+  startListsOver()
+  // For a list that stays on screen past its time.
+  setInterval(startListsOver, 30_000)
   createRoot(document.getElementById('root')!).render(<App />)
   if (recovered) toast('recovered', { error: true })
   if (failedHotkeys.length) {
