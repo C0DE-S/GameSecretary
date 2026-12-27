@@ -31,6 +31,8 @@ jobs:
         run: npx playwright test
         env:
           GS_APP: ${{ github.workspace }}\dist\win-unpacked\GameSecretary.exe
+      - name: Test the installer
+        run: ./e2e/installer.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
