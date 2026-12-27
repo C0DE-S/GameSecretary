@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, _electron, type ElectronApplication, type Page } from '@playwright/test'
 import type { AppState } from '../src/shared/types'
@@ -10,8 +10,6 @@ let dir: string
 const file = (): string => join(dir, 'data', 'data.json')
 const saved = (): AppState => JSON.parse(readFileSync(file(), 'utf8')) as AppState
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true })
-const send = (event: object) => app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('event', e), event)
-const playing = (key: string, name: string) => send({ type: 'game', game: { key, name } })
 /** Starts with this on disk. */
 async function startWith(data: object): Promise<void> {
   dir = newDataDir()
