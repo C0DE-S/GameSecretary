@@ -108,8 +108,9 @@ export function evaluate(input: string, ans = 0): number {
 
 /** Hides binary rounding noise such as 0.1 + 0.2 = 0.30000000000000004. */
 export function formatNumber(n: number, group = true): string {
-  const rounded = Number(n.toPrecision(12))
+  const digits = Math.floor(Math.log10(Math.abs(n) || 1)) + 1
+  const rounded = Number.isSafeInteger(n) ? n : Number(n.toPrecision(Math.min(15, Math.max(12, digits + 2))))
   if (rounded === 0) return '0'
-  if (Math.abs(rounded) >= 1e15 || Math.abs(rounded) < 1e-9) return rounded.toExponential()
+  if ((Math.abs(rounded) >= 1e15 && !Number.isSafeInteger(rounded)) || Math.abs(rounded) < 1e-9) return rounded.toExponential()
   return rounded.toLocaleString('en-US', { maximumFractionDigits: 20, useGrouping: group })
 }

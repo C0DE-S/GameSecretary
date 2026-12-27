@@ -109,6 +109,9 @@ export interface ThemeOverrides {
   radius: number | null
 }
 
+export const SIDES = ['bottom', 'top', 'left', 'right'] as const
+export type Side = (typeof SIDES)[number]
+
 export interface Settings {
   lang: Lang
   theme: string
@@ -117,7 +120,7 @@ export interface Settings {
   scale: number
   panelOpacity: number
   dim: number
-  dock: 'bottom' | 'top'
+  dock: Side
   display: 'cursor' | 'primary'
   clickablePins: boolean
   /** Follow the game in front to its notebook. */

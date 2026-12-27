@@ -7,6 +7,7 @@ import {
   Tray,
   app,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -15,7 +16,8 @@ import {
   session,
   shell,
   type Display,
-  type NativeImage
+  type NativeImage,
+  type Rectangle
 } from 'electron'
 import trayIcon from '../../build/icon.png?asset'
 import { identifyGame } from '../shared/game'
@@ -24,6 +26,7 @@ import {
   HOTKEY_ACTIONS,
   type AppState,
   type CropRect,
+  type Game,
   type HotkeyAction,
   type ImageRef,
   type Lang,
@@ -55,6 +58,8 @@ let pinsVisible = true
 let shot: { id: string; image: NativeImage; preview: Buffer } | undefined
 let capturing = false
 let quitting = false
+/** Whether another window still has to get the keyboard back. */
+let keyboardOwed = false
 
 const send = (event: OverlayEvent): void => win.webContents.send('event', event)
 
@@ -65,6 +70,32 @@ function targetDisplay(): Display {
     ? screen.getPrimaryDisplay()
     : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
 }
+
+/**
+ * The part of the screen to cover. While the taskbar can be seen, the overlay stays beside it like a
+ * maximized window. Over a full-screen game it takes the whole screen. It never shares its place with
+ * the taskbar, because Windows keeps changing which of the two is in front.
+ */
+function overlayArea({ bounds, workArea }: Display): Rectangle {
+  const taskbar = { ...bounds }
+  if (workArea.width < bounds.width) {
+    taskbar.width = bounds.width - workArea.width
+    if (workArea.x === bounds.x) taskbar.x += workArea.width
+  } else if (workArea.height < bounds.height) {
+    taskbar.height = bounds.height - workArea.height
+    if (workArea.y === bounds.y) taskbar.y += workArea.height
+  } else return bounds
+  const { x, y, width, height } = process.platform === 'win32' ? screen.dipToScreenRect(null, taskbar) : taskbar
+  // Several places, since a small window of another program may lie on the taskbar.
+  const points = [0.05, 0.25, 0.5, 0.75, 0.95].map((part) => ({
+    x: Math.round(x + width * (width > height ? part : 0.5)),
+    y: Math.round(y + height * (width > height ? 0.5 : part))
+  }))
+  return frontWindow.taskbarAt(points) ? workArea : bounds
+}
+
+const sameArea = (a: Rectangle, b: Rectangle): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 
 function raise(): void {
   win.setAlwaysOnTop(true, 'screen-saver')
@@ -89,26 +120,29 @@ function renderMode(next: Mode): Promise<boolean> {
   })
 }
 
-async function activate(display = targetDisplay()): Promise<void> {
+async function activate(area = mode === 'active' ? win.getBounds() : overlayArea(targetDisplay())): Promise<void> {
   frontWindow.remember()
+  keyboardOwed = true
   followGame()
   const rendered = renderMode('active')
   win.setIgnoreMouseEvents(false)
   win.setFocusable(true)
-  win.setBounds(display.bounds)
+  win.setBounds(area)
   raise()
   win.show()
   win.focus()
   await rendered
 }
 
-async function deactivate(): Promise<void> {
-  const wasActive = mode === 'active'
+/** `giveBack` returns the keyboard to the window that had it before. */
+async function deactivate(giveBack = true): Promise<void> {
+  if (!giveBack) keyboardOwed = false
   const token = renderToken + 1
   const hasPins = await renderMode('passive')
   if (token !== renderToken) return
   // Hand the keyboard back while this window still has it: only then does Windows allow it.
-  if (wasActive) frontWindow.restore()
+  if (keyboardOwed) frontWindow.restore()
+  keyboardOwed = false
   win.hide()
   win.setFocusable(false)
   if (!hasPins || !pinsVisible) return
@@ -117,10 +151,27 @@ async function deactivate(): Promise<void> {
   win.showInactive()
 }
 
+/** Closes the overlay when the user goes to another program, as it would only be in the way there. */
+async function closeWhenLeft(): Promise<void> {
+  // For a moment no window has the keyboard while Windows switches.
+  for (const ms of [50, 150, 300]) {
+    await wait(ms)
+    if (mode !== 'active' || capturing || win.isFocused()) return
+    if (frontWindow.leftApp()) return deactivate(false)
+  }
+}
+
+/** Follows a new screen size, and keeps pinned windows clear of a taskbar that appeared. */
+function fitArea(): void {
+  if (!win.isVisible()) return
+  const area = overlayArea(screen.getDisplayMatching(win.getBounds()))
+  if (!sameArea(area, win.getBounds())) win.setBounds(area)
+}
+
 // ---- Following the game ---------------------------------------------------
 
-const GAME_CHECK_MS = 2000
-let gameKey = ''
+const GAME_CHECK_MS = 1000
+let game: Game | undefined
 
 /** Tells the page when another game comes to the front. Returns true if it did. */
 function followGame(): boolean {
@@ -132,9 +183,9 @@ function followGame(): boolean {
     const d = process.platform === 'win32' ? screen.dipToScreenRect(null, display.bounds) : display.bounds
     return rect.left <= d.x && rect.top <= d.y && rect.right >= d.x + d.width && rect.bottom >= d.y + d.height
   })
-  const game = identifyGame({ ...front, fullscreen })
-  if (!game || game.key === gameKey) return false
-  gameKey = game.key
+  const next = identifyGame({ ...front, fullscreen })
+  if (!next || next.key === game?.key) return false
+  game = next
   send({ type: 'game', game })
   return true
 }
@@ -142,7 +193,9 @@ function followGame(): boolean {
 function watchGame(): void {
   setInterval(() => {
     // The pinned items of the new game may differ, so show the closed overlay again.
-    if (mode === 'passive' && !capturing && followGame()) void deactivate()
+    if (mode !== 'passive' || capturing) return
+    fitArea()
+    if (followGame()) void deactivate()
   }, GAME_CHECK_MS)
 }
 
@@ -184,15 +237,25 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
   try {
     const display =
       mode === 'active' ? screen.getDisplayMatching(win.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const area = mode === 'active' ? win.getBounds() : overlayArea(display)
     const image = await grabScreen(display)
     if (kind === 'instant') {
       send({ type: 'image', image: await storeImage(image) })
       if (mode === 'passive') void showBriefly()
       return
     }
-    shot = { id: randomUUID(), image, preview: image.toJPEG(92) }
-    send({ type: 'shot', shot: { id: shot.id, url: `gs-image://shot/${shot.id}`, ...image.getSize() } })
-    await activate(display)
+    // Only what the overlay will cover, so that the picture lies exactly over the real screen.
+    const { width, height } = image.getSize()
+    const [sx, sy] = [width / display.bounds.width, height / display.bounds.height]
+    const part = image.crop({
+      x: Math.round((area.x - display.bounds.x) * sx),
+      y: Math.round((area.y - display.bounds.y) * sy),
+      width: Math.round(area.width * sx),
+      height: Math.round(area.height * sy)
+    })
+    shot = { id: randomUUID(), image: part, preview: part.toJPEG(92) }
+    send({ type: 'shot', shot: { id: shot.id, url: `gs-image://shot/${shot.id}`, ...part.getSize() } })
+    await activate(area)
   } catch (error) {
     console.error('Screenshot failed', error)
     send({ type: 'error', code: 'capture' })
@@ -205,7 +268,7 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
 async function showBriefly(): Promise<void> {
   if (win.isVisible()) return
   const token = renderToken
-  win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds)
+  win.setBounds(overlayArea(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())))
   win.setIgnoreMouseEvents(true)
   win.setFocusable(false)
   raise()
@@ -295,7 +358,18 @@ function applySettings(settings: Settings): void {
 function registerIpc(): void {
   const lang = (): Lang => state.settings.lang
 
-  ipcMain.handle('bootstrap', () => ({ state, failedHotkeys, version: app.getVersion(), recovered }))
+  let started = false
+  ipcMain.handle('bootstrap', () => {
+    // After a crash the new page knows nothing yet, so bring it to where the old one was.
+    if (started) {
+      setImmediate(() => {
+        if (game) send({ type: 'game', game })
+        void setMode(mode)
+      })
+    }
+    started = true
+    return { state, failedHotkeys, version: app.getVersion(), recovered }
+  })
   ipcMain.handle('save', (_e, next: unknown) => {
     state = normalizeState(next, lang())
     try {
@@ -354,7 +428,7 @@ function registerIpc(): void {
 
 function createWindow(): Promise<void> {
   win = new BrowserWindow({
-    ...targetDisplay().bounds,
+    ...targetDisplay().workArea,
     show: false,
     frame: false,
     transparent: true,
@@ -379,6 +453,7 @@ function createWindow(): Promise<void> {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.on('render-process-gone', () => win.webContents.reload())
+  win.on('blur', () => void closeWhenLeft())
   win.on('close', (e) => {
     // Alt+F4 closes the overlay, not the app.
     if (quitting) return
@@ -407,8 +482,17 @@ else {
   void app.whenReady().then(async () => {
     app.setAppUserModelId('io.github.c0de-s.gamesecretary')
     Menu.setApplicationMenu(null)
-    storage = new Storage(join(app.getPath('userData'), 'data'))
-    const loaded = storage.load(app.getLocale().startsWith('ja') ? 'ja' : 'en')
+    const lang = app.getLocale().startsWith('ja') ? 'ja' : 'en'
+    const dataDir = join(app.getPath('userData'), 'data')
+    try {
+      storage = new Storage(dataDir)
+    } catch (error) {
+      const text = lang === 'ja' ? 'データの保存場所を作れないため、起動できません。' : 'The folder for your data cannot be created.'
+      dialog.showErrorBox('GameSecretary', `${text}\n\n${dataDir}\n${String(error)}`)
+      app.exit(1)
+      return
+    }
+    const loaded = storage.load(lang)
     state = loaded.state
     recovered = loaded.recovered
     if (!recovered) void storage.removeUnusedImages(state).catch(console.error)
@@ -420,9 +504,7 @@ else {
     registerHotkeys()
     updateTray()
     await createWindow()
-    screen.on('display-metrics-changed', () => {
-      if (win.isVisible()) win.setBounds(screen.getDisplayMatching(win.getBounds()).bounds)
-    })
+    screen.on('display-metrics-changed', fitArea)
     watchGame()
     await setMode(process.argv.includes('--hidden') ? 'passive' : 'active')
   })

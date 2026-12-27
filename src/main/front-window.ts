@@ -25,7 +25,15 @@ export interface FrontWindowApi {
   restore(): void
   /** The window in front, or null when it is this app's own or has not changed since the last call. */
   changed(): FrontWindowInfo | null
+  /** True when the user has moved on to another program, such as with Alt+Tab or a click on the taskbar. */
+  leftApp(): boolean
+  /** Whether the taskbar can be seen at one of these places, given in physical pixels. */
+  taskbarAt(points: { x: number; y: number }[]): boolean
 }
+
+/** Helpers of Windows that work on top of the overlay, so they are no reason to close it. */
+const HELPERS = /[\\/](snippingtool|screenclippinghost|textinputhost)\.exe$/i
+const ROOT = 2
 
 const QUERY_LIMITED_INFORMATION = 0x1000
 const PATH_LENGTH = 1024
@@ -35,6 +43,7 @@ function loadWindows(): FrontWindowApi {
   const user32 = koffi.load('user32.dll')
   const kernel32 = koffi.load('kernel32.dll')
   koffi.struct('RECT', { left: 'int32_t', top: 'int32_t', right: 'int32_t', bottom: 'int32_t' })
+  koffi.struct('POINT', { x: 'int32_t', y: 'int32_t' })
   // Handles are passed as integers: they are only compared and handed back.
   const getForeground = user32.func('intptr_t __stdcall GetForegroundWindow()')
   const setForeground = user32.func('bool __stdcall SetForegroundWindow(intptr_t window)')
@@ -46,6 +55,9 @@ function loadWindows(): FrontWindowApi {
   const getPath = kernel32.func(
     'bool __stdcall QueryFullProcessImageNameW(intptr_t process, uint32_t flags, _Out_ uint16_t *path, _Inout_ uint32_t *length)'
   )
+  const windowAt = user32.func('intptr_t __stdcall WindowFromPoint(POINT point)')
+  const getAncestor = user32.func('intptr_t __stdcall GetAncestor(intptr_t window, uint32_t kind)')
+  const getClass = user32.func('int __stdcall GetClassNameW(intptr_t window, _Out_ uint16_t *name, int length)')
   const closeHandle = kernel32.func('bool __stdcall CloseHandle(intptr_t handle)')
 
   const processOf = (window: Handle): number => {
@@ -63,6 +75,11 @@ function loadWindows(): FrontWindowApi {
     } finally {
       closeHandle(process)
     }
+  }
+
+  const textOf = (read: typeof getText, window: Handle): string => {
+    const text = new Uint16Array(256)
+    return String.fromCharCode(...text.subarray(0, read(window, text, text.length) as number))
   }
 
   let previous: Handle = 0
@@ -86,14 +103,32 @@ function loadWindows(): FrontWindowApi {
       const seen = `${window} ${id} ${Object.values(rect).join(' ')}`
       if (seen === lastSeen) return null
       lastSeen = seen
-      const text = new Uint16Array(256)
-      const length = getText(window, text, text.length) as number
-      return { path: pathOf(id), title: String.fromCharCode(...text.subarray(0, length)), rect }
+      return { path: pathOf(id), title: textOf(getText, window), rect }
+    },
+    leftApp() {
+      const window = getForeground() as Handle
+      const id = window ? processOf(window) : 0
+      if (!id || id === process.pid) return false
+      const path = pathOf(id)
+      // The dialogs for choosing a file run in a second process of this app.
+      return path.toLowerCase() !== process.execPath.toLowerCase() && !HELPERS.test(path)
+    },
+    taskbarAt(points) {
+      return points.some((point) => {
+        const window = windowAt(point) as Handle
+        return /^Shell_(Secondary)?TrayWnd$/.test(window ? textOf(getClass, getAncestor(window, ROOT) as Handle) : '')
+      })
     }
   }
 }
 
-const nothing: FrontWindowApi = { remember: () => undefined, restore: () => undefined, changed: () => null }
+const nothing: FrontWindowApi = {
+  remember: () => undefined,
+  restore: () => undefined,
+  changed: () => null,
+  leftApp: () => false,
+  taskbarAt: () => true
+}
 
 export function createFrontWindow(): FrontWindowApi {
   if (process.platform !== 'win32') return nothing

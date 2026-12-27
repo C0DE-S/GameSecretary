@@ -7,6 +7,8 @@ import { IconButton } from './common'
 
 const KEYS = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '%', '=']
 
+const STARTS_NUMBER = /^[\d.(]$/
+
 interface Entry {
   id: number
   input: string
@@ -22,12 +24,15 @@ export function Calculator(): ReactNode {
   const [input, setInputState] = useState(savedInput)
   const [history, setHistory] = useState(savedHistory)
   const [error, setError] = useState(false)
+  // The input still shows the last result, so a number typed now starts a new calculation.
+  const [fresh, setFresh] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const ans = history.at(-1)?.result ?? 0
 
   const setInput = (value: string): void => {
     savedInput = value
     setInputState(value)
+    setFresh(false)
     setError(false)
   }
 
@@ -47,6 +52,7 @@ export function Calculator(): ReactNode {
     savedHistory = [...history.slice(-49), { id: Date.now(), input, result: preview }]
     setHistory(savedHistory)
     setInput(formatNumber(preview, false))
+    setFresh(true)
   }
 
   const press = (key: string): void => {
@@ -54,7 +60,8 @@ export function Calculator(): ReactNode {
     if (key === 'C') setInput('')
     else if (key === '=') submit()
     else {
-      const start = el.selectionStart ?? input.length
+      const over = fresh && STARTS_NUMBER.test(key)
+      const start = over ? 0 : el.selectionStart ?? input.length
       const end = el.selectionEnd ?? input.length
       const [from, to, text] = key === 'back' ? [start === end ? Math.max(0, start - 1) : start, end, ''] : [start, end, key]
       setInput(input.slice(0, from) + text + input.slice(to))
@@ -103,6 +110,9 @@ export function Calculator(): ReactNode {
             if (e.key === 'Enter' || e.key === '=') {
               e.preventDefault()
               submit()
+            } else if (fresh && STARTS_NUMBER.test(e.key) && !e.ctrlKey && !e.altKey) {
+              e.preventDefault()
+              setInput(e.key)
             } else if (e.key === 'Escape' && input) {
               e.stopPropagation()
               setInput('')

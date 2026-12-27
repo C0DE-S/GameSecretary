@@ -178,3 +178,48 @@ test('recognizes the game in front and opens its notebook again next time', asyn
   pressHotkey('g')
   await expect(page.locator('[data-mode=passive] [data-widget=note]')).toBeVisible()
 })
+
+const areas = () =>
+  app.evaluate(({ BrowserWindow, screen }) => {
+    const { bounds, workArea } = screen.getPrimaryDisplay()
+    return { window: BrowserWindow.getAllWindows()[0].getBounds(), bounds, workArea }
+  })
+
+test('covers the taskbar over a full-screen game', async () => {
+  const { window, bounds, workArea } = await areas()
+  console.log('Screen', bounds, 'without taskbar', workArea)
+  expect(window).toEqual(bounds)
+  const row = bounds.height - 12
+  const colors = photograph('over-game', [[10, 10], [10, row], [120, row], [bounds.width - 60, row]])
+  expect(new Set(colors).size, colors.join(' ')).toBe(1)
+  // Also after the taskbar had a reason to come forward.
+  pressHotkey('g')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(false)
+  pressHotkey('g')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(true)
+  await page.waitForTimeout(1500)
+  const later = photograph('over-game-later', [[10, 10], [10, row], [120, row], [bounds.width - 60, row]])
+  expect(new Set(later).size, later.join(' ')).toBe(1)
+})
+
+test('leaves the taskbar free on the desktop, and closes when it is used', async () => {
+  pressHotkey('g')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(false)
+  game.kill()
+  await page.waitForTimeout(1500)
+  pressHotkey('g')
+  await expect(page.locator('[data-mode=active]')).toBeVisible()
+  const { window, bounds, workArea } = await areas()
+  photograph('on-desktop')
+  expect(workArea.height).toBeLessThan(bounds.height)
+  expect(window).toEqual(workArea)
+  await page.getByRole('button', { name: 'メモ', exact: true }).click()
+  await page.locator('[data-widget=note]').getByRole('button', { name: 'ゲーム中も表示' }).click()
+  clickWindows(Math.round(bounds.width * 0.6), bounds.height - 10)
+  await expect(page.locator('[data-mode=passive]')).toBeAttached()
+  // The pinned note stays, and still leaves the taskbar free.
+  await page.waitForTimeout(1500)
+  expect(await windowState(app)).toEqual({ visible: true, focusable: false, onTop: true })
+  expect((await areas()).window).toEqual(workArea)
+  photograph('on-desktop-closed')
+})

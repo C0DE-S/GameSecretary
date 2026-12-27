@@ -157,7 +157,7 @@ function Look(): ReactNode {
           )}
         </Row>
         <Slider label={t('dim')} value={settings.dim} min={0} max={0.8} step={0.05} format={percent} onChange={(dim) => updateSettings({ dim })} />
-        <Choice label={t('dock')} value={settings.dock} options={[['bottom', t('dockBottom')], ['top', t('dockTop')]]} onChange={(dock) => updateSettings({ dock })} />
+        <Choice label={t('dock')} value={settings.dock} options={[['bottom', t('dockBottom')], ['top', t('dockTop')], ['left', t('dockLeft')], ['right', t('dockRight')]]} onChange={(dock) => updateSettings({ dock })} />
       </div>
       {([['darkThemes', DARK_THEMES], ['lightThemes', LIGHT_THEMES]] as const).map(([title, names]) => (
         <fieldset key={title}>

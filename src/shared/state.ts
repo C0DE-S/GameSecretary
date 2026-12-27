@@ -1,5 +1,6 @@
 import {
   HOTKEY_ACTIONS,
+  SIDES,
   type AppState,
   type HotkeyAction,
   type Lang,
@@ -86,7 +87,7 @@ export function normalizeSettings(value: unknown, lang: Lang): Settings {
     scale: SCALES.reduce((a, b) => (Math.abs(b - num(s.scale, d.scale)) < Math.abs(a - num(s.scale, d.scale)) ? b : a)),
     panelOpacity: num(s.panelOpacity, d.panelOpacity, 0.4, 1),
     dim: num(s.dim, d.dim, 0, 0.8),
-    dock: oneOf(s.dock, ['bottom', 'top'], d.dock),
+    dock: oneOf(s.dock, SIDES, d.dock),
     display: oneOf(s.display, ['cursor', 'primary'], d.display),
     clickablePins: bool(s.clickablePins, d.clickablePins),
     followGame: bool(s.followGame, d.followGame),
@@ -119,7 +120,7 @@ function normalizeElement(value: unknown): NoteElement | null {
   const y = num(e.y, 0)
   if (e.type === 'image') {
     if (!IMAGE_FILE.test(str(e.file))) return null
-    return { id, type: 'image', file: str(e.file), x, y, w: num(e.w, 300, 8), h: num(e.h, 200, 8) }
+    return { id, type: 'image', file: str(e.file), x, y, w: num(e.w, 300, 1), h: num(e.h, 200, 1) }
   }
   if (e.type === 'text') {
     return { id, type: 'text', text: str(e.text), x, y, w: num(e.w, 0, 0), size: num(e.size, 15, 8, 96), color: color(e.color) }

@@ -29,7 +29,12 @@ export function TodoPanel({ list }: { list: TodoList }): ReactNode {
   const clearDone = (): void => {
     const before = list.items
     setItems(list.id, (items) => items.filter((i) => !i.done))
-    toast('clearedDone', { action: { key: 'undo', run: () => setItems(list.id, () => before) } })
+    toast('clearedDone', { action: { key: 'undo', run: () => setItems(list.id, (items) => {
+          // Put the cleared ones back where they were, and keep what was added since.
+          const now = [...items]
+          before.forEach((item, i) => item.done && !items.some((o) => o.id === item.id) && now.splice(i, 0, item))
+          return now
+        }) } })
   }
 
   const startReorder = (e: PointerEvent, id: string): void => {

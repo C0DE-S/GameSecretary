@@ -2,15 +2,14 @@ import { useEffect, useState, type PointerEvent, type ReactNode } from 'react'
 import type { CropRect, Shot } from '../../../shared/types'
 import { trackDrag } from '../drag'
 import { useT } from '../i18n'
-import { addImage, noteTitle, toast, useApp } from '../store'
+import { addImage, noteTitle, screenshotNote, toast, useApp } from '../store'
 
 export function CaptureLayer({ shot }: { shot: Shot }): ReactNode {
   const t = useT()
   const allNotes = useApp((s) => s.data.notes)
   const notebookId = useApp((s) => s.data.currentNotebookId)
   const notes = allNotes.filter((n) => !n.notebookId || n.notebookId === notebookId)
-  const current = useApp((s) => s.currentNoteId)
-  const [target, setTarget] = useState(notes.some((n) => n.id === current) ? current : '')
+  const [target, setTarget] = useState(useApp(screenshotNote))
   const [area, setArea] = useState<CropRect | null>(null)
 
   const finish = async (rect: CropRect): Promise<void> => {

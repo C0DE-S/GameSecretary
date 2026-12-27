@@ -36,7 +36,7 @@ export class Storage {
   private read(path: string): unknown {
     try {
       const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
-      return value && typeof value === 'object' ? value : undefined
+      return value && typeof value === 'object' && 'notes' in value && Array.isArray(value.notes) ? value : undefined
     } catch {
       return undefined
     }
