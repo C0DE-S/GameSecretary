@@ -4,6 +4,7 @@ import {
   Camera,
   ChevronsUpDown,
   Gamepad2,
+  Globe,
   GripVertical,
   ListTodo,
   Settings,
@@ -68,9 +69,12 @@ function useClickablePins(enabled: boolean): void {
     }
     const onLeave = (): void => change(true)
     addEventListener('mousemove', onMove)
+    // Inside a web page only the way in and out is reported.
+    addEventListener('mouseover', onMove)
     document.documentElement.addEventListener('mouseleave', onLeave)
     return () => {
       removeEventListener('mousemove', onMove)
+      removeEventListener('mouseover', onMove)
       document.documentElement.removeEventListener('mouseleave', onLeave)
     }
   }, [enabled])
@@ -101,17 +105,22 @@ export function App(): ReactNode {
     return () => removeEventListener('keydown', onKey)
   }, [active])
 
-  const shown = active ? widgets : pinsVisible ? widgets.filter((w) => w.pinned) : []
+  const inGame = pinsVisible ? widgets.filter((w) => w.pinned) : []
+  const shown = active ? widgets : inGame
+  // The browser stays where it was while the overlay is closed, instead of loading its page again.
+  const [browsed, setBrowsed] = useState(false)
+  if (active && !browsed && widgets.some((w) => w.kind === 'web')) setBrowsed(true)
+  const kept = browsed ? widgets.filter((w) => w.kind === 'web' && !shown.includes(w)) : []
   const upright = settings.dock === 'left' || settings.dock === 'right'
 
   return (
     <div className="relative h-full" data-mode={active ? 'active' : 'passive'}>
       {active && <div className="absolute inset-0" style={{ background: `rgb(0 0 0 / ${previewing ? 0 : settings.dim})` }} data-backdrop />}
       {/* Keep the order of the elements fixed: moving one would drop its focus and scroll position. */}
-      {shown
+      {[...shown, ...kept]
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((w) => (
-          <WidgetFrame key={w.id} widget={w} z={widgets.indexOf(w) + 1} viewport={viewport} />
+          <WidgetFrame key={w.id} widget={w} z={widgets.indexOf(w) + 1} viewport={viewport} hidden={kept.includes(w)} />
         ))}
       {active && (
         <div
@@ -210,6 +219,7 @@ function Dock(): ReactNode {
       {shows('calc') && <DockButton icon={CalcIcon} text={t('calc')} onClick={() => openWidget('calc')} />}
       {shows('timer') && <DockButton icon={TimerIcon} text={t('timer')} onClick={() => openWidget('timer')} />}
       {shows('counter') && <DockButton icon={Tally5} text={t('counter')} onClick={() => openWidget('counter')} />}
+      {shows('web') && <DockButton icon={Globe} text={t('web')} onClick={() => openWidget('web')} />}
       {shows('capture') && <DockButton icon={Camera} text={t('dockCapture')} label={withKey(t('capture'), hotkeys.captureRegion)} onClick={() => window.gs.capture()} />}
       <DockButton icon={Settings} text={t('settings')} pressed={panel === 'settings'} onClick={() => togglePanel('settings')} />
       {shows('clock') && <Clock />}

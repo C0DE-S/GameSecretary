@@ -75,6 +75,14 @@ async function start(): Promise<void> {
         case 'error':
           toast(event.code === 'capture' ? 'errorCapture' : 'errorSave', { error: true })
           break
+        case 'webEscape':
+          // The next press closes the overlay, as with any other field.
+          if (document.activeElement?.tagName === 'WEBVIEW') (document.activeElement as HTMLElement).blur()
+          else window.gs.setMode('passive')
+          break
+        case 'webDownload':
+          toast('webDownload', { error: true })
+          break
         case 'flush':
           ;(document.activeElement as HTMLElement | null)?.blur()
           void saveNow().finally(() => window.gs.flushed())

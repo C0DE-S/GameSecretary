@@ -101,6 +101,10 @@ body {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
 }
 
+[data-dragging] webview {
+  pointer-events: none;
+}
+
 .icon-btn {
   display: inline-grid;
   place-items: center;

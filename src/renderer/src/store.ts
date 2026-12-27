@@ -3,6 +3,7 @@ import { defaultState } from '../../shared/state'
 import { afterRing, dueAt, elapsed, formatDuration, isOver, shownTime, startOver } from '../../shared/time'
 import type {
   AppState,
+  Bookmark,
   Counter,
   Game,
   HotkeyAction,
@@ -188,6 +189,7 @@ export function deleteNotebook(id: string, name: string): void {
   const notes = before.notes.filter(gone)
   const todoLists = before.todoLists.filter(gone)
   const counters = before.counters.filter(gone)
+  const bookmarks = before.bookmarks.filter(gone)
   const refs = new Set([...notes, ...todoLists, ...counters].map((d) => d.id))
   const widgets = before.widgets.filter((w) => refs.has(w.refId))
   const notebook = before.notebooks.find((b) => b.id === id)
@@ -198,6 +200,7 @@ export function deleteNotebook(id: string, name: string): void {
     notes: before.notes.filter((n) => !gone(n)),
     todoLists: before.todoLists.filter((l) => !gone(l)),
     counters: before.counters.filter((c) => !gone(c)),
+    bookmarks: before.bookmarks.filter((b) => !gone(b)),
     widgets: before.widgets.filter((w) => !refs.has(w.refId)),
     trash: [
       ...before.trash,
@@ -219,6 +222,7 @@ export function deleteNotebook(id: string, name: string): void {
           notes: [...now.notes, ...notes.filter((n) => back.has(n.id))],
           todoLists: [...now.todoLists, ...todoLists.filter((l) => back.has(l.id))],
           counters: [...now.counters, ...counters.filter((c) => back.has(c.id))],
+          bookmarks: [...now.bookmarks, ...bookmarks],
           widgets: [...now.widgets, ...widgets.filter((w) => back.has(w.refId))],
           trash: now.trash.filter(({ document }) => !back.has(documentOf(document).id))
         })
@@ -255,7 +259,7 @@ export function moveDocument(id: string, notebookId: string): void {
 
 // ---- Windows --------------------------------------------------------------
 
-const WIDGET_SIZE: Record<WidgetKind, [number, number]> = { note: [510, 440], todo: [320, 380], calc: [300, 460], timer: [370, 340], counter: [330, 320] }
+const WIDGET_SIZE: Record<WidgetKind, [number, number]> = { note: [510, 440], todo: [320, 380], calc: [300, 460], timer: [370, 340], counter: [330, 320], web: [640, 520] }
 
 /** Finds the place nearest the center that covers the least of the windows already open. */
 function freeSpot(w: number, h: number, widgets: Widget[]): [number, number] {
@@ -525,6 +529,27 @@ export function countUp(): void {
 
 const isPinned = (kind: WidgetKind): boolean => get().pinsVisible && get().data.widgets.some((w) => w.kind === kind && w.pinned)
 
+// ---- Browser ---------------------------------------------------------------
+
+export const shownBookmarks = ({ bookmarks, currentNotebookId }: AppState): Bookmark[] =>
+  bookmarks.filter((b) => !b.notebookId || b.notebookId === currentNotebookId)
+
+export const setWebUrl = (webUrl: string): void => {
+  if (webUrl !== get().data.webUrl) setData({ webUrl })
+}
+
+export function toggleBookmark(url: string, title: string): void {
+  const marked = shownBookmarks(get().data).filter((b) => b.url === url)
+  const bookmarks = get().data.bookmarks.filter((b) => !marked.includes(b))
+  if (marked.length) setData({ bookmarks })
+  else {
+    const bookmark = { id: newId(), notebookId: notebookForNew(), title, url }
+    setData({ bookmarks: [...bookmarks, bookmark] })
+  }
+}
+
+export const deleteBookmark = (id: string): void => setData({ bookmarks: get().data.bookmarks.filter((b) => b.id !== id) })
+
 // ---- Timers ----------------------------------------------------------------
 
 export const timerName = (timer: Timer): string =>
@@ -669,11 +694,10 @@ export function emptyTrash(id?: string): void {
 export function tidyUp(): void {
   const { trash, timers } = get().data
   const now = Date.now()
-  setData({
-    trash: trash.filter((x) => now - x.deletedAt < KEEP_TRASH_MS),
-    // The clock may have been set back in the meantime.
-    timers: timers.map((x) => (x.startedAt > now ? { ...x, startedAt: now } : x))
-  })
+  const kept = trash.filter((x) => now - x.deletedAt < KEEP_TRASH_MS)
+  if (kept.length < trash.length) setData({ trash: kept })
+  // The clock may have been set back in the meantime.
+  if (timers.some((x) => x.startedAt > now)) setData({ timers: timers.map((x) => ({ ...x, startedAt: Math.min(x.startedAt, now) })) })
 }
 
 // ---- Settings -------------------------------------------------------------

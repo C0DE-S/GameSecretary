@@ -29,6 +29,8 @@ export interface FrontWindowApi {
   otherApp(): Rect | null
   /** Whether the taskbar can be seen at one of these places, given in physical pixels. */
   taskbarAt(points: { x: number; y: number }[]): boolean
+  /** Whether a key, given by its Windows number, is being held down. */
+  isKeyDown(key: number): boolean
 }
 
 /** Helpers of Windows that work on top of the overlay, so they are no reason to close it. */
@@ -58,6 +60,7 @@ function loadWindows(): FrontWindowApi {
   const windowAt = user32.func('intptr_t __stdcall WindowFromPoint(POINT point)')
   const getAncestor = user32.func('intptr_t __stdcall GetAncestor(intptr_t window, uint32_t kind)')
   const getClass = user32.func('int __stdcall GetClassNameW(intptr_t window, _Out_ uint16_t *name, int length)')
+  const getKeyState = user32.func('int16_t __stdcall GetAsyncKeyState(int key)')
   const closeHandle = kernel32.func('bool __stdcall CloseHandle(intptr_t handle)')
 
   const processOf = (window: Handle): number => {
@@ -120,7 +123,8 @@ function loadWindows(): FrontWindowApi {
         const window = windowAt(point) as Handle
         return /^Shell_(Secondary)?TrayWnd$/.test(window ? textOf(getClass, getAncestor(window, ROOT) as Handle) : '')
       })
-    }
+    },
+    isKeyDown: (key) => (getKeyState(key) as number) < 0
   }
 }
 
@@ -129,7 +133,8 @@ const nothing: FrontWindowApi = {
   restore: () => undefined,
   changed: () => null,
   otherApp: () => null,
-  taskbarAt: () => true
+  taskbarAt: () => true,
+  isKeyDown: () => false
 }
 
 export function createFrontWindow(): FrontWindowApi {

@@ -42,8 +42,7 @@ test('a timer that ran out while the app was closed is announced on a hidden sta
   await startWith({})
   await app.close()
   writeFileSync(file(), JSON.stringify({ version: 1, notes: [], timers: [timer({ startedAt: Date.now() - 120_000 })], settings: { welcomed: true } }))
-  const packaged = process.env.GS_APP
-  app = await _electron.launch({ executablePath: packaged, args: [...(packaged ? [] : ['.']), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--lang=ja', '--hidden'], env: { ...(process.env as Record<string, string>), GS_DATA_DIR: dir } })
+  app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=ja', '--hidden'], env: { ...(process.env as Record<string, string>), GS_DATA_DIR: dir } })
   page = await app.firstWindow()
   await expect(page.getByText('Tが終わりました')).toBeVisible({ timeout: 3000 })
   await page.waitForTimeout(700)

@@ -2,6 +2,9 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 
 const running = new Set<() => void>()
 
+/** Lets the page know, so that a web page below the pointer does not take the movement. */
+const mark = (): void => void document.documentElement.toggleAttribute('data-dragging', running.size > 0)
+
 /** Lets go of everything held, since the release goes to the game when the overlay closes in between. */
 export function endDrags(): void {
   for (const end of [...running]) end()
@@ -18,12 +21,14 @@ export function trackPointer({ pointerId }: ReactPointerEvent, onMove: (event: P
   }
   const end = (): void => {
     if (!running.delete(end)) return
+    mark()
     removeEventListener('pointermove', move)
     removeEventListener('pointerup', release)
     removeEventListener('pointercancel', release)
     onEnd()
   }
   running.add(end)
+  mark()
   addEventListener('pointermove', move)
   addEventListener('pointerup', release)
   addEventListener('pointercancel', release)

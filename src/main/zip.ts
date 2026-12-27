@@ -1,4 +1,4 @@
-import { open, readFile } from 'node:fs/promises'
+import { open } from 'node:fs/promises'
 import { crc32, inflateRawSync } from 'node:zlib'
 
 const LOCAL = 0x04034b50
@@ -53,26 +53,42 @@ export async function writeZip(path: string, entries: AsyncIterable<[name: strin
   }
 }
 
-/** Reads a ZIP file, also one that another program packed again. Throws when it is damaged. */
-export async function readZip(path: string): Promise<Map<string, () => Buffer>> {
-  const zip = await readFile(path)
-  const end = zip.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
-  if (end < 0) throw new Error('Not a ZIP file')
-  const files = new Map<string, () => Buffer>()
-  let at = zip.readUInt32LE(end + 16)
-  for (let i = zip.readUInt16LE(end + 10); i > 0; i--) {
-    if (zip.readUInt32LE(at) !== CENTRAL) throw new Error('Damaged ZIP file')
-    const [method, crc, packed, size] = [zip.readUInt16LE(at + 10), zip.readUInt32LE(at + 16), zip.readUInt32LE(at + 20), zip.readUInt32LE(at + 24)]
-    const [nameLength, extra, comment, start] = [zip.readUInt16LE(at + 28), zip.readUInt16LE(at + 30), zip.readUInt16LE(at + 32), zip.readUInt32LE(at + 42)]
-    const name = zip.toString('utf8', at + 46, at + 46 + nameLength)
-    files.set(name, () => {
-      const from = start + 30 + zip.readUInt16LE(start + 26) + zip.readUInt16LE(start + 28)
-      const raw = zip.subarray(from, from + packed)
+/**
+ * Opens a ZIP file, also one that another program packed again. Files are read one at a time.
+ * Throws when it is damaged.
+ */
+export async function readZip(path: string, use: (names: string[], read: (name: string) => Promise<Buffer>) => Promise<void>): Promise<void> {
+  const file = await open(path)
+  const part = async (from: number, length: number): Promise<Buffer> => {
+    const { bytesRead, buffer } = await file.read(Buffer.alloc(length), 0, length, from)
+    if (bytesRead < length) throw new Error('Damaged ZIP file')
+    return buffer
+  }
+  try {
+    const { size: total } = await file.stat()
+    // The end record is followed by a comment of at most 64 KB.
+    const tail = await part(Math.max(0, total - 65_557), Math.min(total, 65_557))
+    const end = tail.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
+    if (end < 0) throw new Error('Not a ZIP file')
+    const list = await part(tail.readUInt32LE(end + 16), Math.min(total, tail.readUInt32LE(end + 12)))
+    const files = new Map<string, { method: number; crc: number; packed: number; size: number; start: number }>()
+    let at = 0
+    for (let i = tail.readUInt16LE(end + 10); i > 0; i--) {
+      if (list.readUInt32LE(at) !== CENTRAL) throw new Error('Damaged ZIP file')
+      const [nameLength, extra, comment] = [28, 30, 32].map((n) => list.readUInt16LE(at + n))
+      const [crc, packed, size, start] = [16, 20, 24, 42].map((n) => list.readUInt32LE(at + n))
+      files.set(list.toString('utf8', at + 46, at + 46 + nameLength), { method: list.readUInt16LE(at + 10), crc, packed, size, start })
+      at += 46 + nameLength + extra + comment
+    }
+    await use([...files.keys()], async (name) => {
+      const { method, crc, packed, size, start } = files.get(name)!
+      const header = await part(start, 30)
+      const raw = await part(start + 30 + header.readUInt16LE(26) + header.readUInt16LE(28), Math.min(total, packed))
       const data = method === 0 ? raw : inflateRawSync(raw, { maxOutputLength: Math.max(1, size) })
       if (crc32(data) !== crc) throw new Error(`Damaged file: ${name}`)
       return data
     })
-    at += 46 + nameLength + extra + comment
+  } finally {
+    await file.close()
   }
-  return files
 }
