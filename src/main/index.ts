@@ -35,7 +35,7 @@ import {
   type OverlayEvent,
   type Settings
 } from '../shared/types'
-import { createFrontWindow } from './front-window'
+import { createFrontWindow, type Rect } from './front-window'
 import { Storage } from './storage'
 
 const frontWindow = createFrontWindow()
@@ -52,6 +52,7 @@ let tray: Tray | undefined
 let storage: Storage
 let state: AppState
 let recovered = false
+let restored = false
 let failedHotkeys: HotkeyAction[] = []
 
 let mode: Mode = 'passive'
@@ -152,13 +153,25 @@ async function deactivate(giveBack = true): Promise<void> {
   win.showInactive()
 }
 
-/** Closes the overlay when the user goes to another program, as it would only be in the way there. */
+/** Whether a window lies on the screen that the overlay is on. */
+function isBehind(rect: Rect): boolean {
+  const { x, y, width, height } = screen.dipToScreenRect(null, screen.getDisplayMatching(win.getBounds()).bounds)
+  // By its middle, since a maximized window reaches a few pixels into the next screen.
+  const [mx, my] = [(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2]
+  return mx >= x && mx < x + width && my >= y && my < y + height
+}
+
+/**
+ * Closes the overlay when the user goes to another program below it, such as with Alt+Tab or the
+ * taskbar. A program on another screen can be used along with the overlay.
+ */
 async function closeWhenLeft(): Promise<void> {
   // For a moment no window has the keyboard while Windows switches.
   for (const ms of [50, 150, 300]) {
     await wait(ms)
     if (mode !== 'active' || capturing || win.isFocused()) return
-    if (frontWindow.leftApp()) return deactivate(false)
+    const other = frontWindow.otherApp()
+    if (other) return isBehind(other) ? deactivate(false) : undefined
   }
 }
 
@@ -249,7 +262,8 @@ async function grabScreen(display: Display): Promise<NativeImage> {
 }
 
 async function capture(kind: 'region' | 'instant'): Promise<void> {
-  if (capturing) return
+  // While an area is being chosen, a second picture would replace the one on screen.
+  if (capturing || shot) return
   capturing = true
   try {
     const display =
@@ -275,6 +289,7 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
     await activate(area)
   } catch (error) {
     console.error('Screenshot failed', error)
+    shot = undefined
     send({ type: 'error', code: 'capture' })
   } finally {
     capturing = false
@@ -286,8 +301,9 @@ let briefUntil = 0
 /** Lets a message appear over the game, without taking the keyboard. */
 async function showBriefly(ms = 2300): Promise<void> {
   const showing = briefUntil > 0
+  if (!showing && win.isVisible()) return
   briefUntil = Math.max(briefUntil, Date.now() + ms)
-  if (showing || win.isVisible()) return
+  if (showing) return
   const token = renderToken
   win.setBounds(overlayArea(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())))
   win.setIgnoreMouseEvents(true)
@@ -399,6 +415,23 @@ function applySettings(settings: Settings): void {
   }
 }
 
+/** Goes on with other data. What was there before stays among the backups. */
+function replaceState(next: AppState): boolean {
+  try {
+    storage.keepCopy(new Date(), true)
+    storage.save(next)
+  } catch (error) {
+    console.error('Replacing the data failed', error)
+    return false
+  }
+  applySettings(next.settings)
+  state = next
+  restored = true
+  // The page starts again with the new data.
+  win.webContents.reload()
+  return true
+}
+
 // ---- Messages from the page ---------------------------------------------
 
 function registerIpc(): void {
@@ -408,13 +441,16 @@ function registerIpc(): void {
   ipcMain.handle('bootstrap', () => {
     // After a crash the new page knows nothing yet, so bring it to where the old one was.
     if (started) {
+      shot = undefined
       setImmediate(() => {
         if (game) send({ type: 'game', game })
         void setMode(mode)
       })
     }
     started = true
-    return { state, failedHotkeys, version: app.getVersion(), recovered }
+    const result = { state, failedHotkeys, version: app.getVersion(), recovered, restored }
+    restored = false
+    return result
   })
   ipcMain.handle('save', (_e, next: unknown) => {
     state = normalizeState(next, lang())
@@ -465,6 +501,34 @@ function registerIpc(): void {
     if (data.byteLength > MAX_IMAGE_BYTES) return null
     const image = nativeImage.createFromBuffer(Buffer.from(data))
     return image.isEmpty() ? null : storeImage(image)
+  })
+  const filters = [{ name: 'GameSecretary', extensions: ['zip'] }]
+  ipcMain.handle('exportData', async () => {
+    const day = new Date().toLocaleDateString('sv')
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: `GameSecretary-${day}.zip`, filters })
+    if (!filePath) return null
+    try {
+      await storage.exportTo(filePath, state)
+      return true
+    } catch (error) {
+      console.error('Export failed', error)
+      return false
+    }
+  })
+  ipcMain.handle('importData', async () => {
+    const { filePaths } = await dialog.showOpenDialog(win, { properties: ['openFile'], filters })
+    if (!filePaths.length) return null
+    try {
+      return replaceState(await storage.importFrom(filePaths[0], lang()))
+    } catch (error) {
+      console.error('Import failed', error)
+      return false
+    }
+  })
+  ipcMain.handle('listBackups', () => storage.backups())
+  ipcMain.handle('restoreBackup', (_e, name: string) => {
+    const backup = storage.readBackup(name, lang())
+    return backup !== null && replaceState(backup)
   })
   ipcMain.on('openDataFolder', () => {
     void deactivate().then(() => shell.openPath(storage.dir))
@@ -547,7 +611,14 @@ else {
     const loaded = storage.load(lang)
     state = loaded.state
     recovered = loaded.recovered
-    if (!recovered) void storage.removeUnusedImages(state).catch(console.error)
+    if (!recovered) {
+      try {
+        storage.keepCopy(new Date())
+      } catch (error) {
+        console.error('Backup failed', error)
+      }
+      void storage.removeUnusedImages(state).catch(console.error)
+    }
     // Otherwise Chromium downloads dictionaries from the internet.
     session.defaultSession.setSpellCheckerLanguages([])
     session.defaultSession.setSpellCheckerEnabled(false)
@@ -558,7 +629,8 @@ else {
     await createWindow()
     screen.on('display-metrics-changed', fitArea)
     watchGame()
-    scheduleRings()
     await setMode(process.argv.includes('--hidden') ? 'passive' : 'active')
+    // Last, as a timer that ran out in the meantime shows its message now.
+    scheduleRings()
   })
 }

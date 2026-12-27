@@ -4,15 +4,16 @@ import {
   addImage,
   countUp,
   createNote,
+  followClock,
   followGame,
   noteTitle,
-  removeOldTrash,
   ring,
   saveNow,
   screenshotNote,
   shownWidgets,
   startListsOver,
   startSaving,
+  tidyUp,
   toast,
   toggleLastTimer,
   useApp
@@ -67,6 +68,8 @@ async function start(): Promise<void> {
           ring(event.id)
           break
         case 'newNote':
+          set({ shot: null })
+          window.gs.discardShot()
           createNote()
           break
         case 'error':
@@ -80,7 +83,7 @@ async function start(): Promise<void> {
     })
   })
 
-  const { state, failedHotkeys, recovered } = await ready
+  const { state, failedHotkeys, recovered, restored } = await ready
   const lastNote = shownWidgets(state).findLast((w) => w.kind === 'note')
   set({ data: state, failedHotkeys, currentNoteId: lastNote?.refId ?? '' })
   applyTheme(state.settings)
@@ -88,11 +91,13 @@ async function start(): Promise<void> {
     if (s.data.settings !== before.data.settings) applyTheme(s.data.settings)
   })
   startSaving()
-  removeOldTrash()
+  tidyUp()
   startListsOver()
   // For a list that stays on screen past its time.
   setInterval(startListsOver, 30_000)
+  setInterval(followClock, 1000)
   createRoot(document.getElementById('root')!).render(<App />)
+  if (restored) toast('dataReplaced')
   if (recovered) toast('recovered', { error: true })
   if (failedHotkeys.length) {
     toast('hotkeysFailed', { error: true, action: { key: 'openSettings', run: () => set({ panel: 'settings' }) } })

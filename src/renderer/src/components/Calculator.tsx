@@ -8,6 +8,7 @@ import { IconButton } from './common'
 const KEYS = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '%', '=']
 
 const STARTS_NUMBER = /^[\d.(]$/
+const atEnd = (el: HTMLInputElement): boolean => el.selectionStart === el.value.length
 
 interface Entry {
   id: number
@@ -60,7 +61,7 @@ export function Calculator(): ReactNode {
     if (key === 'C') setInput('')
     else if (key === '=') submit()
     else {
-      const over = fresh && STARTS_NUMBER.test(key)
+      const over = fresh && atEnd(el) && STARTS_NUMBER.test(key)
       const start = over ? 0 : el.selectionStart ?? input.length
       const end = el.selectionEnd ?? input.length
       const [from, to, text] = key === 'back' ? [start === end ? Math.max(0, start - 1) : start, end, ''] : [start, end, key]
@@ -110,7 +111,7 @@ export function Calculator(): ReactNode {
             if (e.key === 'Enter' || e.key === '=') {
               e.preventDefault()
               submit()
-            } else if (fresh && STARTS_NUMBER.test(e.key) && !e.ctrlKey && !e.altKey) {
+            } else if (fresh && atEnd(e.currentTarget) && STARTS_NUMBER.test(e.key) && !e.ctrlKey && !e.altKey) {
               e.preventDefault()
               setInput(e.key)
             } else if (e.key === 'Escape' && input) {

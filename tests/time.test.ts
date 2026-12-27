@@ -73,5 +73,10 @@ describe('lists that start over', () => {
     const next = startOver(list, at('2026-12-28T06:00'))
     expect(next.items[0].done).toBe(false)
     expect(startOver(next, at('2026-12-28T23:00'))).toBe(next)
+    // Reset while the clock was a month ahead: goes on from the right date, without unticking again.
+    const wrong = { ...list, resetAt: at('2027-01-28T12:00') }
+    const fixed = startOver(wrong, at('2026-12-28T12:00'))
+    expect(fixed.items[0].done).toBe(true)
+    expect(startOver(fixed, at('2026-12-29T06:00')).items[0].done).toBe(false)
   })
 })

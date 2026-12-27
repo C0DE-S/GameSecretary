@@ -115,7 +115,7 @@ export function App(): ReactNode {
         ))}
       {active && (
         <div
-          className={`pointer-events-none absolute flex items-center justify-end gap-3 p-4 *:pointer-events-auto ${DOCK_LAYOUT[settings.dock]}`}
+          className={`pointer-events-none absolute flex max-h-full max-w-full items-center justify-end gap-3 p-4 *:pointer-events-auto ${DOCK_LAYOUT[settings.dock]}`}
           style={{ zIndex: 4000 }}
         >
           {!upright && <Toasts />}
@@ -180,7 +180,7 @@ function Dock(): ReactNode {
   const withKey = (label: string, key: string): string => (key ? `${label} (${hotkeyLabel(key)})` : label)
   const name = notebook ? notebook.name.trim() || t('untitledNotebook') : t('shared')
   return (
-    <nav className={`panel flex gap-1 p-1.5 ${upright ? 'max-h-full w-24 flex-col overflow-y-auto' : 'max-w-full flex-wrap items-center justify-center'}`} data-dock={side}>
+    <nav className={`panel flex flex-none gap-1 p-1.5 ${upright ? 'max-h-full w-24 flex-col overflow-y-auto' : 'max-w-full flex-wrap items-center justify-center'}`} data-dock={side}>
       <span
         className={`grid cursor-move place-items-center text-base-content/50 ${upright ? 'h-4' : 'h-12 w-4'}`}
         title={t('dockMove')}
@@ -254,7 +254,7 @@ function Welcome(): ReactNode {
   const t = useT()
   const hotkeys = useApp((s) => s.data.settings.hotkeys)
   return (
-    <section className="panel w-[30rem] max-w-[94vw] space-y-3 p-5" style={{ '--panel-opacity': '100%' } as React.CSSProperties}>
+    <section className="panel min-h-0 w-[30rem] max-w-[94vw] min-w-0 space-y-3 overflow-y-auto p-5" style={{ '--panel-opacity': '100%' } as React.CSSProperties}>
       <h1 className="text-xl font-semibold">{t('welcomeTitle')}</h1>
       <p>{t('welcomeBody')}</p>
       <p>{t('welcomePin')}</p>
@@ -278,7 +278,7 @@ function Toasts(): ReactNode {
   const t = useT()
   const toasts = useApp((s) => s.toasts)
   return (
-    <div className="flex flex-col items-center gap-2" role="status">
+    <div className="flex flex-none flex-col items-center gap-2" role="status">
       {toasts.map((toast) => (
         <div
           key={toast.id}

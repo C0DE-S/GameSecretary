@@ -1,21 +1,30 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { readdir, stat, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { IMAGE_FILE, defaultState, normalizeState, referencedImages } from '../shared/state'
 import type { AppState, Lang } from '../shared/types'
+import { readZip, writeZip } from './zip'
 
+const KEEP_BACKUPS = 14
+const BACKUP_FILE = /^\d{4}-\d\d-\d\d(_\d{6})?\.json$/
 const KEEP_UNUSED_IMAGES_MS = 7 * 24 * 60 * 60 * 1000
+
+const isData = (value: unknown): value is { notes: unknown[] } =>
+  !!value && typeof value === 'object' && 'notes' in value && Array.isArray(value.notes)
 
 export class Storage {
   readonly imageDir: string
   private readonly file: string
   private readonly backup: string
+  private readonly backupDir: string
 
   constructor(readonly dir: string) {
     this.imageDir = join(dir, 'images')
     this.file = join(dir, 'data.json')
     this.backup = join(dir, 'data.backup.json')
+    this.backupDir = join(dir, 'backups')
+    mkdirSync(this.backupDir, { recursive: true })
     mkdirSync(this.imageDir, { recursive: true })
   }
 
@@ -36,7 +45,7 @@ export class Storage {
   private read(path: string): unknown {
     try {
       const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
-      return value && typeof value === 'object' && 'notes' in value && Array.isArray(value.notes) ? value : undefined
+      return isData(value) ? value : undefined
     } catch {
       return undefined
     }
@@ -50,6 +59,55 @@ export class Storage {
     renameSync(temp, this.file)
   }
 
+  /** Copies the data as it is now: once a day, or right away with `extra`. Older copies are removed. */
+  keepCopy(now: Date, extra = false): void {
+    if (this.read(this.file) === undefined) return
+    const two = (n: number): string => String(n).padStart(2, '0')
+    const day = [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join('-')
+    const time = extra ? `_${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join('')}` : ''
+    const path = join(this.backupDir, `${day}${time}.json`)
+    if (!existsSync(path)) copyFileSync(this.file, path)
+    for (const old of this.backups().slice(KEEP_BACKUPS)) rmSync(join(this.backupDir, old), { force: true })
+  }
+
+  /** The names of the copies, newest first. */
+  backups(): string[] {
+    return readdirSync(this.backupDir)
+      .filter((name) => BACKUP_FILE.test(name))
+      .sort()
+      .reverse()
+  }
+
+  readBackup(name: string, lang: Lang): AppState | null {
+    const value = BACKUP_FILE.test(name) ? this.read(join(this.backupDir, name)) : undefined
+    return value === undefined ? null : normalizeState(value, lang)
+  }
+
+  /** Packs everything into one file, to keep elsewhere or to move to another computer. */
+  async exportTo(path: string, state: AppState): Promise<void> {
+    const { imageDir } = this
+    async function* entries(): AsyncGenerator<[string, Buffer]> {
+      yield ['data.json', Buffer.from(JSON.stringify(state))]
+      for (const name of referencedImages(state)) {
+        const image = await readFile(join(imageDir, name)).catch(() => null)
+        if (image) yield [`images/${name}`, image]
+      }
+    }
+    await writeZip(path, entries())
+  }
+
+  /** Unpacks such a file. The pictures are added to the ones here, and the rest is returned. */
+  async importFrom(path: string, lang: Lang): Promise<AppState> {
+    const files = await readZip(path)
+    const data = files.get('data.json')
+    const value: unknown = data && JSON.parse(data().toString('utf8'))
+    if (!isData(value)) throw new Error('Not a GameSecretary file')
+    for (const [name, read] of files) {
+      if (name.startsWith('images/') && IMAGE_FILE.test(basename(name))) await writeFile(join(this.imageDir, basename(name)), read())
+    }
+    return normalizeState(value, lang)
+  }
+
   async saveImage(png: Buffer): Promise<string> {
     const file = `${randomUUID()}.png`
     await writeFile(join(this.imageDir, file), png)
@@ -58,6 +116,11 @@ export class Storage {
 
   async removeUnusedImages(state: AppState): Promise<void> {
     const used = referencedImages(state)
+    // Going back to a backup should bring its pictures back too.
+    for (const name of this.backups()) {
+      const text = await readFile(join(this.backupDir, name), 'utf8')
+      for (const file of text.match(/[0-9a-f-]{36}\.png/g) ?? []) used.add(file)
+    }
     for (const name of await readdir(this.imageDir)) {
       if (!IMAGE_FILE.test(name) || used.has(name)) continue
       const path = join(this.imageDir, name)

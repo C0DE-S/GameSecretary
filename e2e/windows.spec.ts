@@ -105,7 +105,7 @@ test('closing the overlay gives the keyboard back without a click', async () => 
 test('a clickable pin takes clicks, and the rest still goes to the game', async () => {
   await page.getByRole('button', { name: '設定' }).click()
   await page.getByRole('tab', { name: '全般' }).click()
-  await page.getByLabel(/^ゲーム中に表示しているメモやToDoを操作する/).check()
+  await page.getByLabel(/^ゲーム中に表示しているものをマウスで操作する/).check()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-mode=passive]')).toBeAttached()

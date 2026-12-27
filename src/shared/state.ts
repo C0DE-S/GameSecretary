@@ -1,6 +1,7 @@
 import {
   HOTKEY_ACTIONS,
   MENU_ITEMS,
+  SHAPES,
   SIDES,
   WIDGET_KINDS,
   type AppState,
@@ -100,7 +101,11 @@ export function normalizeSettings(value: unknown, lang: Lang): Settings {
   const d = defaultSettings(lang)
   const keys = obj(s.hotkeys)
   const hotkeys = { ...d.hotkeys }
-  for (const action of HOTKEY_ACTIONS) hotkeys[action] = str(keys[action], d.hotkeys[action])
+  const chosen = new Set(HOTKEY_ACTIONS.map((action) => keys[action]))
+  for (const action of HOTKEY_ACTIONS) {
+    // The default of an action that is new in this version gives way to what the user chose before.
+    hotkeys[action] = str(keys[action], chosen.has(d.hotkeys[action]) ? '' : d.hotkeys[action])
+  }
   return {
     lang: oneOf(s.lang, ['ja', 'en'], d.lang),
     theme: /^[a-z0-9-]+$/.test(str(s.theme)) ? str(s.theme) : d.theme,
@@ -139,6 +144,11 @@ function normalizeElement(value: unknown): NoteElement | null {
       pressure: bool(e.pressure, false),
       points
     }
+  }
+  if (e.type === 'shape') {
+    const corner = (v: unknown): [number, number] => [num(arr(v)[0], 0), num(arr(v)[1], 0)]
+    const style = { color: color(e.color) || '#ff5c5c', size: num(e.size, 4, 1, 80) }
+    return { id, type: 'shape', shape: oneOf(e.shape, SHAPES, 'arrow'), ...style, from: corner(e.from), to: corner(e.to) }
   }
   const x = num(e.x, 0)
   const y = num(e.y, 0)
@@ -197,6 +207,17 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
       resetAt: time(l.resetAt)
     }
   }
+  const toCounter = (value: unknown): Counter | null => {
+    const c = obj(value)
+    if (!str(c.id)) return null
+    return {
+      id: str(c.id),
+      notebookId: notebook(c.notebookId),
+      name: str(c.name),
+      value: Math.round(num(c.value, 0, -1e9, 1e9)),
+      target: Math.round(num(c.target, 0, 0, 1e9))
+    }
+  }
   const notes = arr(s.notes)
     .map(toNote)
     .filter((n) => n !== null)
@@ -209,7 +230,10 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
       const d = obj(x.document)
       const note = d.kind === 'note' ? toNote(d.note) : null
       const list = d.kind === 'todo' ? toList(d.list) : null
-      const document = note ? ({ kind: 'note', note } as const) : list && ({ kind: 'todo', list } as const)
+      const counter = d.kind === 'counter' ? toCounter(d.counter) : null
+      const document = note ? ({ kind: 'note', note } as const)
+        : list ? ({ kind: 'todo', list } as const)
+        : counter && ({ kind: 'counter', counter } as const)
       return document && { deletedAt: time(x.deletedAt), notebook: str(x.notebook), document }
     })
     .filter((x) => x !== null)
@@ -227,17 +251,8 @@ export function normalizeState(value: unknown, lang: Lang): AppState {
       })
     )
   const counters = arr(s.counters)
-    .map(obj)
-    .filter((c) => str(c.id))
-    .map(
-      (c): Counter => ({
-        id: str(c.id),
-        notebookId: notebook(c.notebookId),
-        name: str(c.name),
-        value: Math.round(num(c.value, 0, -1e9, 1e9)),
-        target: Math.round(num(c.target, 0, 0, 1e9))
-      })
-    )
+    .map(toCounter)
+    .filter((c) => c !== null)
   const known = new Set([...notes, ...todoLists].map((d) => d.id))
   const widgets = arr(s.widgets)
     .map(obj)

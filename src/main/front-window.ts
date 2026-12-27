@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import type { FrontWindow } from '../shared/game'
 
 type Handle = number | bigint
-interface Rect {
+export interface Rect {
   left: number
   top: number
   right: number
@@ -25,8 +25,8 @@ export interface FrontWindowApi {
   restore(): void
   /** The window in front, or null when it is this app's own or has not changed since the last call. */
   changed(): FrontWindowInfo | null
-  /** True when the user has moved on to another program, such as with Alt+Tab or a click on the taskbar. */
-  leftApp(): boolean
+  /** Where the window in front is, in physical pixels, when it belongs to another program. */
+  otherApp(): Rect | null
   /** Whether the taskbar can be seen at one of these places, given in physical pixels. */
   taskbarAt(points: { x: number; y: number }[]): boolean
 }
@@ -105,13 +105,15 @@ function loadWindows(): FrontWindowApi {
       lastSeen = seen
       return { path: pathOf(id), title: textOf(getText, window), rect }
     },
-    leftApp() {
+    otherApp() {
       const window = getForeground() as Handle
       const id = window ? processOf(window) : 0
-      if (!id || id === process.pid) return false
+      if (!id || id === process.pid) return null
       const path = pathOf(id)
       // The dialogs for choosing a file run in a second process of this app.
-      return path.toLowerCase() !== process.execPath.toLowerCase() && !HELPERS.test(path)
+      if (path.toLowerCase() === process.execPath.toLowerCase() || HELPERS.test(path)) return null
+      const rect = {} as Rect
+      return getRect(window, rect) ? rect : null
     },
     taskbarAt(points) {
       return points.some((point) => {
@@ -126,7 +128,7 @@ const nothing: FrontWindowApi = {
   remember: () => undefined,
   restore: () => undefined,
   changed: () => null,
-  leftApp: () => false,
+  otherApp: () => null,
   taskbarAt: () => true
 }
 

@@ -50,6 +50,48 @@ describe('Storage', () => {
   })
 })
 
+describe('backups', () => {
+  const at = (day: number, hour = 12): Date => new Date(2026, 0, day, hour)
+
+  it('keeps one copy a day, and only the latest', () => {
+    storage.keepCopy(at(1))
+    expect(storage.backups()).toEqual([])
+    for (let day = 1; day <= 20; day++) {
+      storage.save(withTodo(`day ${day}`))
+      storage.keepCopy(at(day))
+      storage.keepCopy(at(day, 18))
+    }
+    expect(storage.backups()).toHaveLength(14)
+    expect(storage.backups()[0]).toBe('2026-01-20.json')
+    expect(storage.readBackup('2026-01-10.json', 'ja')?.todoLists[0].title).toBe('day 10')
+    expect(storage.readBackup('../data.json', 'ja')).toBeNull()
+  })
+
+  it('moves everything to another computer in one file', async () => {
+    const image = await storage.saveImage(Buffer.from('picture'))
+    const state = normalizeState(
+      { ...withTodo('旅の支度'), notes: [{ id: 'n', elements: [{ id: 'e', type: 'image', file: image, w: 10, h: 10 }] }] },
+      'ja'
+    )
+    const path = join(dir, 'export.zip')
+    await storage.exportTo(path, state)
+    const other = new Storage(mkdtempSync(join(tmpdir(), 'gs-')))
+    expect(await other.importFrom(path, 'ja')).toEqual(state)
+    expect(readFileSync(join(other.imageDir, image), 'utf8')).toBe('picture')
+  })
+
+  it('refuses a damaged file and one of another program', async () => {
+    const path = join(dir, 'export.zip')
+    await storage.exportTo(path, withTodo('a'))
+    const zip = readFileSync(path)
+    zip[60] ^= 1
+    writeFileSync(path, zip)
+    await expect(storage.importFrom(path, 'ja')).rejects.toThrow()
+    writeFileSync(path, 'hello')
+    await expect(storage.importFrom(path, 'ja')).rejects.toThrow()
+  })
+})
+
 describe('normalizeState', () => {
   it('moves the contents of a missing notebook to the shared one', () => {
     const state = normalizeState(
@@ -84,5 +126,8 @@ describe('normalizeState', () => {
     expect(state.settings.theme).toBe('secretary-dark')
     expect(state.settings.hotkeys.toggle).toBe('F8')
     expect(state.settings.hotkeys.newNote).toBe('Control+Alt+N')
+    // A default that came with a later version does not take a key the user had given to something else.
+    const { hotkeys } = normalizeState({ settings: { hotkeys: { toggle: 'Control+Alt+C' } } }, 'en').settings
+    expect([hotkeys.toggle, hotkeys.counterUp, hotkeys.timer]).toEqual(['Control+Alt+C', '', 'Control+Alt+T'])
   })
 })

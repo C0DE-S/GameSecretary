@@ -44,7 +44,21 @@ export interface TextElement {
   color: string
 }
 
-export type NoteElement = StrokeElement | ImageElement | TextElement
+export const SHAPES = ['arrow', 'line', 'rect', 'ellipse'] as const
+export type ShapeKind = (typeof SHAPES)[number]
+
+/** Drawn from one point to another: the ends of a line, or opposite corners. */
+export interface ShapeElement {
+  id: string
+  type: 'shape'
+  shape: ShapeKind
+  color: string
+  size: number
+  from: [number, number]
+  to: [number, number]
+}
+
+export type NoteElement = StrokeElement | ShapeElement | ImageElement | TextElement
 
 /** A bundle of notes and to-do lists, usually for one game. */
 export interface Notebook {
@@ -171,12 +185,12 @@ export interface Settings {
   welcomed: boolean
 }
 
-/** A deleted note or list, kept for a while. */
+/** A deleted note, list or counter, kept for a while. */
 export interface Trashed {
   deletedAt: number
   /** The notebook it was in, by name, since that may be gone as well. */
   notebook: string
-  document: { kind: 'note'; note: Note } | { kind: 'todo'; list: TodoList }
+  document: { kind: 'note'; note: Note } | { kind: 'todo'; list: TodoList } | { kind: 'counter'; counter: Counter }
 }
 
 export interface AppState {
@@ -225,6 +239,8 @@ export interface Bootstrap {
   failedHotkeys: HotkeyAction[]
   version: string
   recovered: boolean
+  /** True right after the data was replaced by a backup. */
+  restored: boolean
 }
 
 export interface GsApi {
@@ -243,6 +259,12 @@ export interface GsApi {
   discardShot(): void
   saveImage(data: ArrayBuffer): Promise<ImageRef | null>
   openDataFolder(): void
+  /** Null when the user cancels. */
+  exportData(): Promise<boolean | null>
+  importData(): Promise<boolean | null>
+  /** Names of the automatic backups, newest first. */
+  listBackups(): Promise<string[]>
+  restoreBackup(name: string): Promise<boolean>
   quit(): void
   onEvent(listener: (event: OverlayEvent) => void): () => void
 }
