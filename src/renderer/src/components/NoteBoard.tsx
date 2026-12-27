@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Circle,
+  ClipboardCopy,
   Eraser,
   Highlighter,
   ImagePlus,
@@ -14,7 +15,6 @@ import {
   Undo2,
   type LucideIcon
 } from 'lucide-react'
-import { getStroke } from 'perfect-freehand'
 import {
   memo,
   useCallback,
@@ -39,8 +39,11 @@ import {
   type StrokeElement,
   type TextElement
 } from '../../../shared/types'
+import { linkAt, linkIn } from '../../../shared/web'
 import { trackDrag, trackPointer } from '../drag'
+import { MARKER_OPACITY, shapePath, strokePath } from '../drawing'
 import { useT, type Key } from '../i18n'
+import { noteImage, textRight } from '../note-image'
 import {
   PEN_SIZES,
   TEXT_SIZES,
@@ -49,6 +52,7 @@ import {
   contentBottom,
   newId,
   newText,
+  openPage,
   setElements,
   strokeExtent,
   toast,
@@ -71,24 +75,6 @@ const TOOLS: { tool: Tool; icon: LucideIcon; label: Key; shortcut: string }[] = 
 const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = { arrow: ArrowUpRight, line: Slash, rect: Square, ellipse: Circle }
 
 // ---- Geometry -------------------------------------------------------------
-
-function strokePath(stroke: Pick<StrokeElement, 'points' | 'size' | 'tool' | 'pressure'>): string {
-  const marker = stroke.tool === 'marker'
-  const outline = getStroke(stroke.points, {
-    size: marker ? stroke.size * 4 : stroke.size,
-    thinning: marker ? 0 : 0.5,
-    smoothing: 0.5,
-    streamline: 0.4,
-    simulatePressure: !stroke.pressure && !marker
-  })
-  if (!outline.length) return ''
-  const n = (v: number): string => v.toFixed(1)
-  const mid = outline.map(([x0, y0], i) => {
-    const [x1, y1] = outline[(i + 1) % outline.length]
-    return `${n(x0)} ${n(y0)} ${n((x0 + x1) / 2)} ${n((y0 + y1) / 2)}`
-  })
-  return `M${n(outline[0][0])} ${n(outline[0][1])}Q${mid.join(' ')}Z`
-}
 
 function distanceToSegment(px: number, py: number, a: Point, b: Point): number {
   const dx = b[0] - a[0]
@@ -154,7 +140,7 @@ const Stroke = memo(function Stroke({ stroke, selected }: { stroke: StrokeElemen
     <path
       d={strokePath(stroke)}
       fill={stroke.color}
-      fillOpacity={stroke.tool === 'marker' ? 0.4 : 1}
+      fillOpacity={stroke.tool === 'marker' ? MARKER_OPACITY : 1}
       stroke={selected ? 'var(--color-primary)' : 'none'}
       strokeWidth={1.5}
       strokeDasharray="4 3"
@@ -164,20 +150,11 @@ const Stroke = memo(function Stroke({ stroke, selected }: { stroke: StrokeElemen
 
 const Shape = memo(function Shape({ shape, selected }: { shape: ShapeElement; selected: boolean }): ReactNode {
   const { from, to, size, color } = shape
-  const line = { fill: 'none', stroke: color, strokeWidth: size, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
   const [x, y] = [Math.min(from[0], to[0]), Math.min(from[1], to[1])]
   const [w, h] = [Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])]
-  // Two short lines, swept back from the tip.
-  const angle = Math.atan2(to[1] - from[1], to[0] - from[0])
-  const barb = Math.min(8 + size * 2.5, Math.hypot(w, h) * 0.6)
-  const back = (side: number): string =>
-    `${to[0] - barb * Math.cos(angle + side * 0.5)} ${to[1] - barb * Math.sin(angle + side * 0.5)}`
   return (
     <g data-shape={shape.shape} opacity={selected ? 0.75 : 1}>
-      {shape.shape === 'rect' && <rect x={x} y={y} width={w} height={h} {...line} />}
-      {shape.shape === 'ellipse' && <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} {...line} />}
-      {(shape.shape === 'line' || shape.shape === 'arrow') && <path d={`M${from.join(' ')}L${to.join(' ')}`} {...line} />}
-      {shape.shape === 'arrow' && <path d={`M${back(1)}L${to.join(' ')}L${back(-1)}`} {...line} />}
+      <path d={shapePath(shape)} fill="none" stroke={color} strokeWidth={size} strokeLinecap="round" strokeLinejoin="round" />
       {selected && (
         <rect x={x - size - 3} y={y - size - 3} width={w + 2 * size + 6} height={h + 2 * size + 6} fill="none" stroke="var(--color-primary)" strokeWidth={1.5} strokeDasharray="4 3" />
       )}
@@ -200,6 +177,7 @@ function TextBox({
   zoom: number
   onResize: () => void
 }): ReactNode {
+  const t = useT()
   const ref = useRef<HTMLTextAreaElement>(null)
   const before = useRef<NoteElement[] | null>(null)
   const wantsFocus = useApp((s) => s.focusTextId === element.id)
@@ -253,6 +231,11 @@ function TextBox({
         tabIndex={editable ? 0 : -1}
         onFocus={() => (before.current = useApp.getState().data.notes.find((n) => n.id === noteId)?.elements ?? null)}
         onBlur={finish}
+        title={editable && linkIn(element.text) ? t('linkHint') : undefined}
+        onClick={(e) => {
+          const link = (e.ctrlKey || e.metaKey) && linkAt(element.text, e.currentTarget.selectionStart)
+          if (link) openPage(link)
+        }}
         onChange={(e) =>
           setElements(noteId, (els) => els.map((el) => (el.id === element.id ? { ...el, text: e.target.value } : el)))
         }
@@ -556,6 +539,17 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
     if (active) void addFiles([...e.dataTransfer.files], { x: Math.round(x), y: Math.round(y) })
   }
 
+  const copy = async (): Promise<void> => {
+    try {
+      const image = await noteImage(note, Math.max(right, textRight(surface.current!)), contentBottom(elements))
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })])
+      toast('copiedImage')
+    } catch (error) {
+      console.error('Copying the note failed', error)
+      toast('errorCopyImage', { error: true })
+    }
+  }
+
   const removeSelected = (): void => {
     checkpoint(note.id)
     setElements(note.id, (els) => els.filter((el) => el.id !== selected))
@@ -641,7 +635,7 @@ export function NoteBoard({ note }: { note: Note }): ReactNode {
           </div>
         </div>
       </div>
-      {active && <Toolbar noteId={note.id} zoom={zoom} onResetZoom={() => setZoom(1)} selected={selected} onFiles={addFiles} />}
+      {active && <Toolbar noteId={note.id} zoom={zoom} onResetZoom={() => setZoom(1)} selected={selected} onFiles={addFiles} onCopy={elements.length ? copy : undefined} />}
     </div>
   )
 }
@@ -651,13 +645,15 @@ function Toolbar({
   zoom,
   onResetZoom,
   selected,
-  onFiles
+  onFiles,
+  onCopy
 }: {
   noteId: string
   zoom: number
   onResetZoom: () => void
   selected: string
   onFiles: (files: Iterable<File>) => Promise<void>
+  onCopy?: () => Promise<void>
 }): ReactNode {
   const t = useT()
   const tool = useApp((s) => s.tool)
@@ -790,6 +786,7 @@ function Toolbar({
             e.target.value = ''
           }}
         />
+        <IconButton icon={ClipboardCopy} label={t('copyImage')} disabled={!onCopy} onClick={() => void onCopy?.()} />
         <IconButton icon={Undo2} label={`${t('undo')} (Ctrl+Z)`} disabled={!history?.undo.length} onClick={() => undoRedo(noteId, 'undo')} />
         <IconButton icon={Redo2} label={`${t('redo')} (Ctrl+Y)`} disabled={!history?.redo.length} onClick={() => undoRedo(noteId, 'redo')} />
       </div>

@@ -102,6 +102,9 @@ test('web pages have no access to the overlay, the computer or other programs', 
 test('a page that cannot be reached says so', async () => {
   await visit('http://127.0.0.1:1/')
   await expect(page.getByText('ページを開けませんでした。')).toBeVisible()
+  await expect(page.getByRole('button', { name: /を検索$/ })).toBeHidden()
+  await visit('127.0.0.1:1/x')
+  await expect(page.getByRole('button', { name: '「127.0.0.1:1/x」を検索' })).toBeVisible()
   await visit(`${site}/first`)
   await expect(page.getByText('ページを開けませんでした。')).toBeHidden()
 })
@@ -137,4 +140,17 @@ test('a window can be dragged across a web page', async () => {
   await page.mouse.move(web.x + 100, web.y + 60, { steps: 10 })
   await page.mouse.up()
   expect(Math.round((await calc.boundingBox())!.x)).toBe(Math.round(web.x + 70))
+})
+
+test('a link in a note opens in the browser', async () => {
+  await visit(`${site}/first`)
+  await button('メモ').click()
+  await page.keyboard.insertText(`${site}/second を見る`)
+  await page.locator('textarea.note-text').click({ position: { x: 30, y: 12 }, modifiers: ['Control'] })
+  await expect(address()).toHaveValue(`${site}/second`)
+  // Also when the browser has not been used yet.
+  await page.locator('[data-widget=web]').getByRole('button', { name: '閉じる' }).click()
+  await page.locator('textarea.note-text').click({ position: { x: 30, y: 12 }, modifiers: ['Control'] })
+  await expect(page.locator('[data-widget=web]')).toBeVisible()
+  await expect(address()).toHaveValue(`${site}/second`)
 })

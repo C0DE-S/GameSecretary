@@ -1,6 +1,23 @@
-import { session, type Session, type WebContents } from 'electron'
+import { once } from 'node:events'
+import { session, webContents, type Session, type WebContents } from 'electron'
 import { isWebUrl } from '../shared/web'
 import { WEB_PARTITION } from '../shared/types'
+
+const ANSWER_MS = 1500
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+/** Ends a page that has stopped answering, since it could not be left otherwise. */
+export async function endStuckPages(host: WebContents): Promise<void> {
+  for (const page of webContents.getAllWebContents()) {
+    if (page.getType() !== 'webview' || page.hostWebContents !== host || page.isCrashed()) continue
+    const answered = page.mainFrame.executeJavaScript('1').then(() => true, () => true)
+    if (await Promise.race([answered, pause(ANSWER_MS).then(() => false)])) continue
+    if (page.isDestroyed()) continue
+    const gone = once(page, 'render-process-gone')
+    page.forcefullyCrashRenderer()
+    await Promise.race([gone, pause(ANSWER_MS)])
+  }
+}
 
 /**
  * The small browser. Its pages run apart from the overlay: without access to it, to files or to
@@ -34,6 +51,8 @@ export function setUpBrowser(host: WebContents, events: { onEscape: () => void; 
     page.on('will-navigate', (event) => {
       if (!isWebUrl(event.url)) event.preventDefault()
     })
+    // Leaving is up to the person, not to the page.
+    page.on('will-prevent-unload', (event) => event.preventDefault())
     page.on('before-input-event', (_e, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape') events.onEscape()
     })

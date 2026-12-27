@@ -60,7 +60,7 @@ export function TransparencySlider({
         onBlur={() => preview(false)}
         onChange={(e) => onChange((100 - Number(e.target.value)) / 100)}
       />
-      <span className="w-10 text-right text-sm tabular-nums">{transparency}%</span>
+      <span className="w-12 text-right text-sm tabular-nums">{transparency}%</span>
     </>
   )
 }

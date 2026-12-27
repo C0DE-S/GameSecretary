@@ -37,7 +37,7 @@ import {
   type Settings
 } from '../shared/types'
 import { isWebUrl } from '../shared/web'
-import { setUpBrowser } from './browser'
+import { endStuckPages, setUpBrowser } from './browser'
 import { createFrontWindow, type Rect } from './front-window'
 import { Storage } from './storage'
 
@@ -534,6 +534,10 @@ function registerIpc(): void {
     const image = nativeImage.createFromBuffer(Buffer.from(data))
     return image.isEmpty() ? null : storeImage(image)
   })
+  ipcMain.handle('readImage', (_e, file: string) =>
+    IMAGE_FILE.test(file) ? readFile(join(storage.imageDir, file)).catch(() => null) : null
+  )
+  ipcMain.handle('endStuckPages', () => endStuckPages(win.webContents))
   const filters = [{ name: 'GameSecretary', extensions: ['zip'] }]
   ipcMain.handle('exportData', async () => {
     const day = new Date().toLocaleDateString('sv')

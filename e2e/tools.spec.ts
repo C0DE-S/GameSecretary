@@ -265,3 +265,39 @@ test('everything can be saved to one file and loaded again', async () => {
   await expect(page.getByText('読み込めませんでした。今の内容は変わっていません。')).toBeVisible()
   await expect(page.locator('textarea.note-text')).toHaveValue('後で変えた内容')
 })
+
+test('a note can be copied as a picture', async () => {
+  await button('メモ').click()
+  await page.keyboard.insertText('ボスは氷が弱点\n' + 'とても長い一行で、折り返しの位置も画面と同じになるはずです。'.repeat(4))
+  await page.locator('[data-tool=shape]').click()
+  const board = (await page.locator('[data-board]').boundingBox())!
+  await page.mouse.move(board.x + 60, board.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(board.x + 200, board.y + 260, { steps: 4 })
+  await page.mouse.up()
+  await button('メモを画像としてコピー').click()
+  await expect(page.getByText(/^画像としてコピーしました/)).toBeVisible()
+  const [width, height] = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read()
+    const image = await createImageBitmap(await item.getType('image/png'))
+    return [image.width, image.height]
+  })
+  expect(width).toBeGreaterThan(800)
+  expect(height).toBeGreaterThan(520)
+  // What was copied can go into another note.
+  await button('メモ').click()
+  await page.keyboard.press('Control+v')
+  await expect(page.locator('[data-board] img')).toHaveCount(1)
+})
+
+test('windows stick to each other', async () => {
+  await button('電卓').click()
+  await button('タイマー').click()
+  const box = async (kind: string) => (await page.locator(`[data-widget=${kind}]`).boundingBox())!
+  const [calc, timer] = [await box('calc'), await box('timer')]
+  await page.mouse.move(timer.x + 30, timer.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(calc.x + calc.width + 13 + 30, calc.y + 5 + 12, { steps: 8 })
+  await page.mouse.up()
+  expect(await box('timer')).toMatchObject({ x: calc.x + calc.width + 8, y: calc.y })
+})

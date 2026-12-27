@@ -32,6 +32,28 @@ function snap(position: number, size: number, screen: number): number {
   return position
 }
 
+const GAP = 8
+
+/** Sticks to the windows beside, above and below, and lines up with them. */
+function snapToOthers([x, y]: [number, number], w: number, h: number, id: string): [number, number] {
+  const near = (value: number, targets: number[]): number => targets.find((t) => Math.abs(value - t) < SNAP) ?? value
+  for (const el of document.querySelectorAll<HTMLElement>('[data-widget]')) {
+    if (el.dataset.id === id || el.style.visibility === 'hidden') continue
+    const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = el
+    const beside = y < top + height + 2 * GAP && y + h > top - 2 * GAP
+    const above = x < left + width + 2 * GAP && x + w > left - 2 * GAP
+    if (beside) {
+      const next = near(x, [left + width + GAP, left - w - GAP])
+      if (next !== x) return [next, near(y, [top, top + height - h])]
+    }
+    if (above) {
+      const next = near(y, [top + height + GAP, top - h - GAP])
+      if (next !== y) return [near(x, [left, left + width - w]), next]
+    }
+  }
+  return [x, y]
+}
+
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
 
 export function WidgetFrame({ widget, z, viewport, hidden = false }: {
@@ -65,12 +87,13 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
 
   const startMove = (e: PointerEvent): void => {
     if (e.button !== 0 || (e.target as Element).closest('button, input')) return
-    trackDrag(e, (dx, dy) =>
+    trackDrag(e, (dx, dy) => {
+      const [nextX, nextY] = snapToOthers([x + dx, y + dy], w, h, widget.id)
       updateWidget(widget.id, {
-        x: clamp(snap(x + dx, w, vw), 0, vw - w),
-        y: clamp(snap(y + dy, h, vh), 0, vh - h)
+        x: clamp(snap(nextX, w, vw), 0, vw - w),
+        y: clamp(snap(nextY, h, vh), 0, vh - h)
       })
-    )
+    })
   }
 
   const startResize = (e: PointerEvent, horizontal: boolean, vertical: boolean): void => {
@@ -96,6 +119,7 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
     <section
       className="panel absolute flex flex-col overflow-hidden"
       data-widget={widget.kind}
+      data-id={widget.id}
       aria-label={title || fallback}
       // Over the game, a window takes no more room than its contents need.
       style={{ left: x, ...(active || !atBottom ? { top: y } : { bottom: vh - y - h }), width: w, height: active || widget.kind === 'web' ? h : 'auto', maxHeight: h, zIndex: z, visibility: hidden ? 'hidden' : undefined, opacity: active && previewing !== widget.id ? 1 : widget.opacity }}

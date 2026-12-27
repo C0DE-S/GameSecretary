@@ -259,7 +259,7 @@ export function moveDocument(id: string, notebookId: string): void {
 
 // ---- Windows --------------------------------------------------------------
 
-const WIDGET_SIZE: Record<WidgetKind, [number, number]> = { note: [510, 440], todo: [320, 380], calc: [300, 460], timer: [370, 340], counter: [330, 320], web: [640, 520] }
+const WIDGET_SIZE: Record<WidgetKind, [number, number]> = { note: [540, 440], todo: [320, 380], calc: [300, 460], timer: [370, 340], counter: [330, 320], web: [640, 520] }
 
 /** Finds the place nearest the center that covers the least of the windows already open. */
 function freeSpot(w: number, h: number, widgets: Widget[]): [number, number] {
@@ -435,7 +435,7 @@ export function addImage(image: ImageRef, noteId: string, at?: { x: number; y: n
   const id = get().data.notes.some((n) => n.id === noteId) ? noteId : createNote({ typing: false })
   openWidget('note', id)
   const widget = get().data.widgets.find((w) => w.refId === id)
-  const width = Math.min(image.width, Math.max(160, (widget?.w ?? 510) - 44))
+  const width = Math.min(image.width, Math.max(160, (widget?.w ?? 540) - 44))
   checkpoint(id)
   setElements(id, (elements) => {
     const kept = elements.filter((e) => e.type !== 'text' || e.text.trim())
@@ -533,6 +533,16 @@ const isPinned = (kind: WidgetKind): boolean => get().pinsVisible && get().data.
 
 export const shownBookmarks = ({ bookmarks, currentNotebookId }: AppState): Bookmark[] =>
   bookmarks.filter((b) => !b.notebookId || b.notebookId === currentNotebookId)
+
+/** Takes a page while the browser is there. */
+export const browser: { open: ((url: string) => void) | null } = { open: null }
+
+/** Shows a page in the browser window. */
+export function openPage(url: string): void {
+  if (browser.open) browser.open(url)
+  else setWebUrl(url)
+  openWidget('web')
+}
 
 export const setWebUrl = (webUrl: string): void => {
   if (webUrl !== get().data.webUrl) setData({ webUrl })
