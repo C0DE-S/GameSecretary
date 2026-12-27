@@ -83,7 +83,7 @@ export function NotebookPanel(): ReactNode {
   )
 
   return (
-    <section className="panel flex h-[min(30rem,66vh)] w-[46rem] max-w-[94vw]" aria-label={t('notebook')}>
+    <section className="panel flex h-[min(30rem,66vh)] w-[46rem] max-w-[94vw]" style={{ '--panel-opacity': '100%' } as React.CSSProperties} aria-label={t('notebook')}>
       <div className="flex w-56 flex-none flex-col border-r border-base-300 p-2">
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {tab('', t('shared'), false)}

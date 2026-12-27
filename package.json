@@ -1,7 +1,7 @@
 {
   "name": "gamesecretary",
   "productName": "GameSecretary",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "description": "Unobtrusive in-game overlay: notes with screenshots and handwriting, calculator and to-do lists.",
   "author": "C0DE-S",
   "private": true,

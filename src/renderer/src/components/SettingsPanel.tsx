@@ -129,6 +129,36 @@ function Look(): ReactNode {
 
   return (
     <>
+      <div className="space-y-3">
+        <Choice
+          label={t('font')}
+          value={settings.font}
+          options={[['sans', t('fontSans')], ['rounded', t('fontRounded')], ['serif', t('fontSerif')], ['mono', t('fontMono')]]}
+          onChange={(font) => updateSettings({ font })}
+        />
+        {/* A list instead of a slider: the panel itself changes size, so a slider would move away from the mouse. */}
+        <Choice
+          label={t('scale')}
+          value={String(settings.scale)}
+          options={SCALES.map((n) => [String(n), percent(n)])}
+          onChange={(scale) => updateSettings({ scale: Number(scale) })}
+        />
+        <Row label={t('panelOpacity')}>
+          {(id) => (
+            <TransparencySlider
+              id={id}
+              target="all"
+              label={t('panelOpacity')}
+              opacity={settings.panelOpacity}
+              min={0.4}
+              className="w-44"
+              onChange={(panelOpacity) => updateSettings({ panelOpacity })}
+            />
+          )}
+        </Row>
+        <Slider label={t('dim')} value={settings.dim} min={0} max={0.8} step={0.05} format={percent} onChange={(dim) => updateSettings({ dim })} />
+        <Choice label={t('dock')} value={settings.dock} options={[['bottom', t('dockBottom')], ['top', t('dockTop')]]} onChange={(dock) => updateSettings({ dock })} />
+      </div>
       {([['darkThemes', DARK_THEMES], ['lightThemes', LIGHT_THEMES]] as const).map(([title, names]) => (
         <fieldset key={title}>
           <legend className="mb-2 font-semibold">{t(title)}</legend>
@@ -180,36 +210,6 @@ function Look(): ReactNode {
         ))}
         <Slider label={t('radius')} value={overrides.radius ?? 10} min={0} max={24} step={1} format={(n) => (overrides.radius === null ? '–' : `${n}px`)} onChange={(radius) => override({ radius })} />
       </fieldset>
-      <div className="space-y-3">
-        <Choice
-          label={t('font')}
-          value={settings.font}
-          options={[['sans', t('fontSans')], ['rounded', t('fontRounded')], ['serif', t('fontSerif')], ['mono', t('fontMono')]]}
-          onChange={(font) => updateSettings({ font })}
-        />
-        {/* A list instead of a slider: the panel itself changes size, so a slider would move away from the mouse. */}
-        <Choice
-          label={t('scale')}
-          value={String(settings.scale)}
-          options={SCALES.map((n) => [String(n), percent(n)])}
-          onChange={(scale) => updateSettings({ scale: Number(scale) })}
-        />
-        <Row label={t('panelOpacity')}>
-          {(id) => (
-            <TransparencySlider
-              id={id}
-              target="all"
-              label={t('panelOpacity')}
-              opacity={settings.panelOpacity}
-              min={0.4}
-              className="w-44"
-              onChange={(panelOpacity) => updateSettings({ panelOpacity })}
-            />
-          )}
-        </Row>
-        <Slider label={t('dim')} value={settings.dim} min={0} max={0.8} step={0.05} format={percent} onChange={(dim) => updateSettings({ dim })} />
-        <Choice label={t('dock')} value={settings.dock} options={[['bottom', t('dockBottom')], ['top', t('dockTop')]]} onChange={(dock) => updateSettings({ dock })} />
-      </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" onClick={exportLook}>
           {t('exportTheme')}
@@ -311,10 +311,11 @@ function General(): ReactNode {
       {toggle('followGame', 'followGame', 'followGameHint')}
       {toggle('clickablePins', 'clickablePins', 'clickablePinsHint')}
       {toggle('openAtLogin', 'openAtLogin')}
-      <div className="flex gap-2">
-        <button type="button" className="btn btn-sm" onClick={() => window.gs.openDataFolder()}>
-          {t('dataFolder')}
-        </button>
+      <button type="button" className="btn btn-sm" onClick={() => window.gs.openDataFolder()}>
+        {t('dataFolder')}
+      </button>
+      <div className="flex items-center gap-4 border-t border-base-300 pt-4">
+        <p className="flex-1 text-sm text-base-content/70">{t('quitHint')}</p>
         <button type="button" className="btn btn-sm" onClick={() => window.gs.quit()}>
           {t('quit')}
         </button>
