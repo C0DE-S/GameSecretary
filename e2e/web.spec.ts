@@ -161,11 +161,27 @@ test('a page that hangs is ended when it goes out of sight', async () => {
   void inPage('for (;;);').catch(() => undefined)
   await page.waitForTimeout(200)
   await setMode(page, 'passive')
-  await page.waitForTimeout(2500)
+  await page.waitForTimeout(11_000)
   await setMode(page, 'active')
   await expect(page.getByText(/^ページが動かなくなった/)).toBeVisible()
   await button('もう一度試す').click()
   await expect.poll(() => inPage('document.title')).toBe('攻略 /first')
+})
+
+test('a page that is only busy when it goes out of sight is kept', async () => {
+  for (const hiddenFor of [500, 4000]) {
+    await visit(`${site}/busy${hiddenFor}`)
+    await expect.poll(() => inPage('location.pathname + document.readyState')).toBe(`/busy${hiddenFor}complete`)
+    await inPage('void (window.kept = 1)')
+    void inPage('{ const end = Date.now() + 2500; while (Date.now() < end); }').catch(() => undefined)
+    await page.waitForTimeout(200)
+    await setMode(page, 'passive')
+    await page.waitForTimeout(hiddenFor)
+    await setMode(page, 'active')
+    await expect.poll(() => inPage('window.kept')).toBe(1)
+  }
+  await page.waitForTimeout(10_000)
+  expect(await inPage('window.kept')).toBe(1)
 })
 
 test('a page out of sight stops working, and goes on when it is back', async () => {

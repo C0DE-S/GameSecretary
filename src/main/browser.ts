@@ -4,6 +4,8 @@ import { isWebUrl } from '../shared/web'
 import { WEB_PARTITION } from '../shared/types'
 
 const ANSWER_MS = 1500
+/** Nobody waits for a page out of sight, so one that is only busy gets the time to finish. */
+const HIDDEN_ANSWER_MS = 10_000
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
 const pagesOf = (host: WebContents): WebContents[] =>
@@ -17,7 +19,7 @@ let lastWish = 0
  */
 export async function restPages(host: WebContents, rest: boolean): Promise<void> {
   const wish = ++lastWish
-  if (rest) await endStuckPages(host)
+  if (rest) await endStuckPages(host, HIDDEN_ANSWER_MS, () => wish === lastWish)
   if (wish !== lastWish) return
   for (const page of pagesOf(host)) {
     try {
@@ -37,11 +39,11 @@ export async function restPages(host: WebContents, rest: boolean): Promise<void>
 }
 
 /** Ends a page that has stopped answering, since it could not be left otherwise. */
-export async function endStuckPages(host: WebContents): Promise<void> {
+export async function endStuckPages(host: WebContents, patience = ANSWER_MS, wanted = (): boolean => true): Promise<void> {
   for (const page of pagesOf(host)) {
     const answered = page.mainFrame.executeJavaScript('1').then(() => true, () => true)
-    if (await Promise.race([answered, pause(ANSWER_MS).then(() => false)])) continue
-    if (page.isDestroyed()) continue
+    if (await Promise.race([answered, pause(patience).then(() => false)])) continue
+    if (page.isDestroyed() || !wanted()) continue
     const gone = once(page, 'render-process-gone')
     page.forcefullyCrashRenderer()
     await Promise.race([gone, pause(ANSWER_MS)])
