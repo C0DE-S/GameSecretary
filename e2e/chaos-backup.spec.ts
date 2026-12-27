@@ -40,7 +40,8 @@ test.beforeEach(async () => {
   writeFileSync(data('data.json'), JSON.stringify(state('now')))
 })
 test.afterEach(async () => {
-  await app.close().catch(() => undefined)
+  // Not there when the test was skipped.
+  await app?.close().catch(() => undefined)
 })
 
 test('a damaged or foreign file changes nothing', async () => {

@@ -190,7 +190,7 @@ test('covers the taskbar over a full-screen game', async () => {
   console.log('Screen', bounds, 'without taskbar', workArea)
   expect(window).toEqual(bounds)
   const row = bounds.height - 12
-  const colors = photograph('over-game', [[10, 10], [10, row], [120, row], [bounds.width - 60, row]])
+  const colors = photograph('over-game', [[10, 10], [10, row], [30, row], [bounds.width - 30, row]])
   expect(new Set(colors).size, colors.join(' ')).toBe(1)
   // Also after the taskbar had a reason to come forward.
   pressHotkey('g')
@@ -198,7 +198,7 @@ test('covers the taskbar over a full-screen game', async () => {
   pressHotkey('g')
   await expect.poll(async () => (await windowState(app)).visible).toBe(true)
   await page.waitForTimeout(1500)
-  const later = photograph('over-game-later', [[10, 10], [10, row], [120, row], [bounds.width - 60, row]])
+  const later = photograph('over-game-later', [[10, 10], [10, row], [30, row], [bounds.width - 30, row]])
   expect(new Set(later).size, later.join(' ')).toBe(1)
 })
 
