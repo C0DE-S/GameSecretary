@@ -23,6 +23,7 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
+  type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
   type PointerEvent,
@@ -44,6 +45,7 @@ import { trackDrag, trackPointer } from '../drag'
 import { MARKER_OPACITY, shapePath, strokePath } from '../drawing'
 import { useT, type Key } from '../i18n'
 import { noteImage, textRight } from '../note-image'
+import { readableOn } from '../theme'
 import {
   PEN_SIZES,
   TEXT_SIZES,
@@ -225,7 +227,7 @@ function TextBox({
         rows={1}
         data-text={element.id}
         className={`note-text w-full ${selected ? 'outline-1! outline-primary!' : ''}`}
-        style={{ fontSize: element.size, color: element.color || undefined, pointerEvents: editable ? 'auto' : 'none' }}
+        style={{ fontSize: element.size, pointerEvents: editable ? 'auto' : 'none', ...(element.color && ({ color: element.color, '--halo': readableOn(element.color) } as CSSProperties)) }}
         value={element.text}
         readOnly={!editable}
         tabIndex={editable ? 0 : -1}

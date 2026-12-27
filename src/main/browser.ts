@@ -6,22 +6,30 @@ import { WEB_PARTITION } from '../shared/types'
 const ANSWER_MS = 1500
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
+const pagesOf = (host: WebContents): WebContents[] =>
+  webContents.getAllWebContents().filter((page) => page.getType() === 'webview' && page.hostWebContents === host && !page.isCrashed())
+
+let lastWish = 0
+
 /**
  * Stops the scripts of the pages while nobody can see them, so that they cost the game nothing. To
  * Chromium a page inside another one always counts as visible, so it is held the way a debugger does.
  */
 export async function restPages(host: WebContents, rest: boolean): Promise<void> {
-  for (const page of webContents.getAllWebContents()) {
-    if (page.getType() !== 'webview' || page.hostWebContents !== host || page.isCrashed()) continue
+  const wish = ++lastWish
+  if (rest) await endStuckPages(host)
+  if (wish !== lastWish) return
+  for (const page of pagesOf(host)) {
     try {
       if (!rest) {
         // Lets the scripts go on, too.
         if (page.debugger.isAttached()) page.debugger.detach()
         continue
       }
+      void page.mainFrame.executeJavaScript(`document.querySelectorAll('video, audio').forEach((m) => m.pause())`).catch(() => undefined)
       if (!page.debugger.isAttached()) page.debugger.attach()
       await page.debugger.sendCommand('Debugger.enable')
-      await page.debugger.sendCommand('Debugger.pause')
+      if (wish === lastWish) await page.debugger.sendCommand('Debugger.pause')
     } catch (error) {
       console.error('The page goes on in the background', error)
     }
@@ -30,8 +38,7 @@ export async function restPages(host: WebContents, rest: boolean): Promise<void>
 
 /** Ends a page that has stopped answering, since it could not be left otherwise. */
 export async function endStuckPages(host: WebContents): Promise<void> {
-  for (const page of webContents.getAllWebContents()) {
-    if (page.getType() !== 'webview' || page.hostWebContents !== host || page.isCrashed()) continue
+  for (const page of pagesOf(host)) {
     const answered = page.mainFrame.executeJavaScript('1').then(() => true, () => true)
     if (await Promise.race([answered, pause(ANSWER_MS).then(() => false)])) continue
     if (page.isDestroyed()) continue

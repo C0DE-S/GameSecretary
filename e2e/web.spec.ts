@@ -155,6 +155,19 @@ test('a link in a note opens in the browser', async () => {
   await expect(address()).toHaveValue(`${site}/second`)
 })
 
+test('a page that hangs is ended when it goes out of sight', async () => {
+  await visit(`${site}/first`)
+  await expect.poll(() => inPage('document.readyState')).toBe('complete')
+  void inPage('for (;;);').catch(() => undefined)
+  await page.waitForTimeout(200)
+  await setMode(page, 'passive')
+  await page.waitForTimeout(2500)
+  await setMode(page, 'active')
+  await expect(page.getByText(/^ページが動かなくなった/)).toBeVisible()
+  await button('もう一度試す').click()
+  await expect.poll(() => inPage('document.title')).toBe('攻略 /first')
+})
+
 test('a page out of sight stops working, and goes on when it is back', async () => {
   await visit(`${site}/first`)
   await inPage('void (window.count = 0, setInterval(() => count++, 10))')

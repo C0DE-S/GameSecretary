@@ -226,6 +226,7 @@ function countPlayTime(): void {
 
 function watchGame(): void {
   setInterval(() => {
+    if (win.isDestroyed()) return
     countPlayTime()
     // The pinned items of the new game may differ, so show the closed overlay again.
     if (mode !== 'passive' || capturing) return

@@ -106,13 +106,16 @@ body {
   --panel-opacity: var(--fade);
   border-color: color-mix(in oklab, var(--color-base-300) var(--fade), transparent);
   box-shadow: 0 6px 20px rgb(0 0 0 / calc(0.28 * var(--fade)));
-  text-shadow:
-    0 0 1px var(--color-base-100),
-    0 0 2px var(--color-base-100),
-    0 0 5px var(--color-base-100);
 }
+.solid-text,
 .solid-text :is(textarea, input) {
-  text-shadow: inherit;
+  --edge: var(--halo, var(--color-base-100));
+  text-shadow:
+    0 0 1px var(--edge),
+    0 0 1px var(--edge),
+    0 0 2px var(--edge),
+    0 0 2px var(--edge),
+    0 0 5px var(--edge);
 }
 .solid-text .checkbox:not(:checked) {
   background: color-mix(in oklab, var(--color-base-100) 45%, transparent);
