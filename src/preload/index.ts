@@ -37,6 +37,7 @@ const api: GsApi = {
   restoreBackup: (name) => ipcRenderer.invoke('restoreBackup', name),
   openDataFolder: () => ipcRenderer.send('openDataFolder'),
   quit: () => ipcRenderer.send('quit'),
+  restart: () => ipcRenderer.send('restart'),
   onEvent: (listener) => {
     const handler = (_e: IpcRendererEvent, event: OverlayEvent): void => listener(event)
     ipcRenderer.on('event', handler)

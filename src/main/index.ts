@@ -39,7 +39,7 @@ import {
 import { isWebUrl } from '../shared/web'
 import { endStuckPages, restPages, setUpBrowser } from './browser'
 import { createFrontWindow, type Rect } from './front-window'
-import { Storage } from './storage'
+import { Storage, wantsGpu } from './storage'
 
 const frontWindow = createFrontWindow()
 const MAX_IMAGE_BYTES = 60 * 1024 * 1024
@@ -47,6 +47,11 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 
 app.commandLine.appendSwitch('disable-component-update')
 if (process.env.GS_DATA_DIR) app.setPath('userData', process.env.GS_DATA_DIR)
+const dataDir = join(app.getPath('userData'), 'data')
+if (!wantsGpu(dataDir)) app.disableHardwareAcceleration()
+// Otherwise the graphics card may show the overlay and a browser below it as separate layers, and the
+// see-through parts flicker whenever it changes how it does that.
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-direct-composition')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'gs-image', privileges: { standard: true, secure: true } }])
 
@@ -591,6 +596,10 @@ function registerIpc(): void {
     void deactivate().then(() => shell.openPath(storage.dir))
   })
   ipcMain.on('quit', () => app.quit())
+  ipcMain.on('restart', () => {
+    app.relaunch()
+    app.quit()
+  })
   ipcMain.on('flushed', () => {
     quitting = true
     app.quit()
@@ -624,6 +633,8 @@ function createWindow(): Promise<void> {
       webviewTag: true
     }
   })
+  // Without this, Windows shows nothing of a window that lets clicks through and is drawn by the graphics card.
+  win.setOpacity(1)
   const web = setUpBrowser(win.webContents, {
     onEscape: () => {
       send({ type: 'webEscape' })
@@ -676,7 +687,6 @@ else {
     app.setAppUserModelId('io.github.c0de-s.gamesecretary')
     Menu.setApplicationMenu(null)
     const lang = app.getLocale().startsWith('ja') ? 'ja' : 'en'
-    const dataDir = join(app.getPath('userData'), 'data')
     try {
       storage = new Storage(dataDir)
     } catch (error) {

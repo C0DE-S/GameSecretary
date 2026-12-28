@@ -481,6 +481,20 @@ function General(): ReactNode {
       {toggle('followGame', 'followGame', 'followGameHint')}
       {toggle('clickablePins', 'clickablePins', 'clickablePinsHint')}
       {toggle('openAtLogin', 'openAtLogin')}
+      <Row label={t('gpu')} hint={t('gpuHint')}>
+        {(id) => (
+          <input
+            id={id}
+            type="checkbox"
+            className="toggle toggle-primary"
+            checked={settings.gpu}
+            onChange={(e) => {
+              updateSettings({ gpu: e.target.checked })
+              toast('gpuRestart', { tag: 'gpu', action: { key: 'restart', run: () => window.gs.restart() } })
+            }}
+          />
+        )}
+      </Row>
       <Slider
         label={t('volume')}
         value={settings.volume}

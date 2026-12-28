@@ -185,6 +185,8 @@ export interface Settings {
   /** Follow the game in front to its notebook. */
   followGame: boolean
   openAtLogin: boolean
+  /** Whether the graphics card draws the overlay. Read when the app starts. */
+  gpu: boolean
   /** Loudness of the timer, 0 to 1. */
   volume: number
   hotkeys: Record<HotkeyAction, string>
@@ -302,5 +304,6 @@ export interface GsApi {
   listBackups(): Promise<string[]>
   restoreBackup(name: string): Promise<boolean>
   quit(): void
+  restart(): void
   onEvent(listener: (event: OverlayEvent) => void): () => void
 }

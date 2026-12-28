@@ -6,6 +6,7 @@ import { IMAGE_FILE, defaultState, normalizeState, referencedImages } from '../s
 import type { AppState, Lang } from '../shared/types'
 import { readZip, writeZip } from './zip'
 
+const DATA_FILE = 'data.json'
 const KEEP_BACKUPS = 14
 const KEEP_EXTRA = 5
 const BACKUP_FILE = /^\d{4}-\d\d-\d\d(_\d{6})?\.json$/
@@ -13,6 +14,16 @@ const KEEP_UNUSED_IMAGES_MS = 7 * 24 * 60 * 60 * 1000
 
 const isData = (value: unknown): value is { notes: unknown[] } =>
   !!value && typeof value === 'object' && 'notes' in value && Array.isArray(value.notes)
+
+/** Whether the graphics card may be used. This is needed before anything else is loaded. */
+export function wantsGpu(dir: string): boolean {
+  try {
+    const data = JSON.parse(readFileSync(join(dir, DATA_FILE), 'utf8')) as Partial<AppState> | null
+    return data?.settings?.gpu !== false
+  } catch {
+    return true
+  }
+}
 
 export class Storage {
   readonly imageDir: string
@@ -22,7 +33,7 @@ export class Storage {
 
   constructor(readonly dir: string) {
     this.imageDir = join(dir, 'images')
-    this.file = join(dir, 'data.json')
+    this.file = join(dir, DATA_FILE)
     this.backup = join(dir, 'data.backup.json')
     this.backupDir = join(dir, 'backups')
     mkdirSync(this.backupDir, { recursive: true })
