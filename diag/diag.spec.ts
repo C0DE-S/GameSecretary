@@ -4,11 +4,13 @@ import { _electron, test } from '@playwright/test'
 import { newDataDir, powershell, pressHotkey } from '../e2e/helpers'
 
 const WARP = ['--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=d3d11-warp', '--enable-gpu-rasterization']
+const NO = [...WARP, '--disable-direct-composition']
 const FLAGS: Record<string, string[]> = {
-  warp: WARP,
-  'warp-nodcomp': [...WARP, '--disable-direct-composition'],
-  'warp-nooverlays': [...WARP, '--disable_direct_composition_video_overlays=1', '--disable_direct_composition_sw_video_overlays=1'],
-  software: ['--disable-gpu']
+  'nodcomp opacity1': NO,
+  'nodcomp opacity0.996': NO,
+  'dcomp opacity1': WARP,
+  'dcomp opacity0.996': WARP,
+  'nodcomp opaque-first': NO
 }
 const colors = (points: [number, number][]): string =>
   powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -39,8 +41,12 @@ for (const [name, flags] of Object.entries(FLAGS))
         while (performance.now() < end) { await new Promise((r) => requestAnimationFrame(r)); n++ }
         return n
       })
+      const opacity = Number(/opacity([\d.]+)/.exec(name)?.[1] ?? 0)
+      if (!opacity) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setOpacity(1))
       pressHotkey('g')
       await page.waitForTimeout(1500)
+      if (opacity) await app.evaluate(({ BrowserWindow }, o) => BrowserWindow.getAllWindows()[0].setOpacity(o), opacity)
+      await page.waitForTimeout(500)
       const box = (await calc.boundingBox())!
       const closed = colors([[box.x + 8, box.y + 45], [box.x + box.width / 2, box.y + 12], [10, 10]])
       pressHotkey('g')
