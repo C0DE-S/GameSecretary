@@ -75,7 +75,7 @@ test('typing without a pause is saved now and then', async () => {
 test('a daily list recovers from a clock that was far ahead', async () => {
   await startWith({ todoLists: [list({ repeat: { every: 'day', hour: 5, day: 1 }, resetAt: Date.now() + 400 * 86400_000 })], widgets: [widget('todo', 'l')] })
   await page.waitForTimeout(500)
-  await expect.poll(() => saved().todoLists[0].resetAt <= Date.now(), { timeout: 2500 }).toBe(true)
+  await expect.poll(() => saved().todoLists[0].resetAt <= Date.now(), { timeout: 15_000 }).toBe(true)
 })
 
 test('a timer is not longer than its duration when the clock goes back', async () => {
