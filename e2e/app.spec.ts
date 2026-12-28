@@ -193,6 +193,26 @@ test('hotkeys open, close and take a screenshot while the overlay is closed', as
   await expect.poll(async () => (await windowState(app)).visible).toBe(false)
 })
 
+test('giving up a screenshot leads back to where it began', async () => {
+  const layer = page.locator('[data-capture]')
+  pressHotkey('s')
+  await expect(layer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(layer).toHaveCount(0)
+  await expect(page.locator('[data-mode=active]')).toBeVisible()
+
+  await setMode(page, 'passive')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(false)
+  // Twice, as the picture given up must not block the next one.
+  for (let i = 0; i < 2; i++) {
+    pressHotkey('s')
+    await expect(layer).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-mode=passive]')).toBeAttached()
+    await expect.poll(async () => (await windowState(app)).visible).toBe(false)
+  }
+})
+
 test('to-do list: add, tick, reorder, clear, undo', async () => {
   await button(/^ToDo$|^To-do$/).click()
   const field = page.getByPlaceholder(/やることを追加|Add a task/)

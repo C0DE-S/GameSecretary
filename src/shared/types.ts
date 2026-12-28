@@ -233,6 +233,8 @@ export interface Shot {
   url: string
   width: number
   height: number
+  /** Taken while the overlay was closed, so that is where giving up leads back to. */
+  fromClosed: boolean
 }
 
 /** A rectangle in fractions (0 to 1) of the screenshot. */

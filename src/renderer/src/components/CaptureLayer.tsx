@@ -32,6 +32,7 @@ export function CaptureLayer({ shot }: { shot: Shot }): ReactNode {
       e.preventDefault()
       e.stopPropagation()
       if (e.key === 'Enter') void finish({ x: 0, y: 0, w: 1, h: 1 })
+      else if (shot.fromClosed) window.gs.setMode('passive')
       else {
         window.gs.discardShot()
         useApp.setState({ shot: null })

@@ -293,7 +293,7 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
       height: Math.round(area.height * sy)
     })
     shot = { id: randomUUID(), image: part, preview: part.toJPEG(92) }
-    send({ type: 'shot', shot: { id: shot.id, url: `gs-image://shot/${shot.id}`, ...part.getSize() } })
+    send({ type: 'shot', shot: { id: shot.id, url: `gs-image://shot/${shot.id}`, ...part.getSize(), fromClosed: mode === 'passive' } })
     await activate(area)
   } catch (error) {
     console.error('Screenshot failed', error)
