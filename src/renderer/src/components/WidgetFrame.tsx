@@ -178,7 +178,7 @@ export function WidgetFrame({ widget, z, viewport, front, hidden = false }: {
         <header className="truncate px-3 pt-2 pb-1 font-semibold">{title || fallback}</header>
       )}
       {active && widget.pinned && (
-        <label className="flex items-center gap-2 border-b border-base-300 px-3 pb-1.5 text-sm">
+        <label className="flex items-center gap-2 border-b border-base-300 px-3 py-1.5 text-sm">
           <span className="whitespace-nowrap">{t('pinOpacity')}</span>
           <TransparencySlider
             target={widget.id}
