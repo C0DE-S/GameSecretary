@@ -135,6 +135,8 @@ test('random real keys and clicks leave overlay and game working', async ({}, { 
   const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  // Windows' own dialog would stay in front, and rightly so.
+  page.on('filechooser', () => undefined)
   const { width, height } = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().size)
   const s = await scale()
   for (let round = 0; round < 6; round++) {

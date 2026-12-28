@@ -18,6 +18,7 @@ jobs:
   gpu:
     runs-on: windows-latest
     timeout-minutes: 25
+    env: { GS_ARGS: '--ignore-gpu-blocklist --use-gl=angle --use-angle=d3d11-warp --enable-gpu-rasterization' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,3 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright test --config diag/diag.config.ts
+      - if: always()
+        run: npx playwright test windows
+      - if: always()
+        run: npx playwright test windows-chaos -g random --repeat-each 12

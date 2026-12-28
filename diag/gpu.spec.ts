@@ -1,17 +1,12 @@
-import { _electron, test } from '@playwright/test'
-import { newDataDir } from '../e2e/helpers'
-const WARP = ['--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=d3d11-warp', '--enable-gpu-rasterization']
-for (const [name, flags] of Object.entries({ plain: [], warp: WARP, argv: [...WARP, '--disable-direct-composition'], verbose: [...WARP, '--enable-logging=stderr', '--v=0'], warp2: WARP }))
-  test(name, async () => {
-    const app = await _electron.launch({ args: ['.', '--lang=ja', ...flags], env: { ...(process.env as Record<string, string>), GS_DATA_DIR: newDataDir() } })
-    if (name === 'verbose') app.process().stderr?.on('data', (d: Buffer) => console.log(String(d).slice(0, 600)))
-    const page = await app.firstWindow()
-    for (const ms of [0, 500, 1500, 3000]) {
-      await page.waitForTimeout(ms)
-      console.log(name, ms, await app.evaluate(async ({ app: a }) => {
-        const i = JSON.stringify(await a.getGPUInfo('complete'))
-        return [a.getGPUFeatureStatus().gpu_compositing, a.isHardwareAccelerationEnabled(), i.match(/"directComposition":\w+/)?.[0], i.match(/"glRenderer":"[^"]*/)?.[0], a.commandLine.hasSwitch('disable-gpu'), a.commandLine.getSwitchValue('use-angle'), a.commandLine.getSwitchValue('use-gl')].join(' | ')
-      }))
+import { test } from '@playwright/test'
+import { launchApp, newDataDir } from '../e2e/helpers'
+for (const n of [1, 2])
+  test(`status ${n}`, async () => {
+    const { app, page } = await launchApp(newDataDir())
+    for (let i = 0; i < 4; i++) {
+      console.log('STATUS', i, await app.evaluate(({ app: a }) => [a.getGPUFeatureStatus().gpu_compositing, a.isHardwareAccelerationEnabled(), a.commandLine.getSwitchValue('use-angle'), a.commandLine.hasSwitch('ignore-gpu-blocklist'), process.argv.join(' ')].join(' | ')))
+      if (i === 1) await app.evaluate(({ app: a }) => a.getGPUInfo('complete'))
+      await page.waitForTimeout(1500)
     }
     await app.close()
   })

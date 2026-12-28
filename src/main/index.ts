@@ -109,6 +109,8 @@ function overlayArea({ bounds, workArea }: Display): Rectangle {
 const sameArea = (a: Rectangle, b: Rectangle): boolean =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 
+const handle = (): bigint => win.getNativeWindowHandle().readBigInt64LE()
+
 function raise(): void {
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setSkipTaskbar(true)
@@ -179,8 +181,8 @@ async function freeKeyboard(): Promise<void> {
   const token = renderToken
   for (const ms of [0, 50, 150, 300]) {
     await wait(ms)
-    if (token !== renderToken || capturing || win.isDestroyed()) return
-    if (frontWindow.isStuck()) frontWindow.restore()
+    if (token !== renderToken || win.isDestroyed()) return
+    if (frontWindow.isStuck(handle())) frontWindow.restore()
   }
 }
 
@@ -260,8 +262,9 @@ function watchGame(): void {
     // The pinned items of the new game may differ, so show the closed overlay again.
     if (mode !== 'passive' || capturing) return
     fitArea()
+    if (frontWindow.isStuck(handle())) frontWindow.restore()
     // Some games are always on top as well, and rise above the overlay when they are clicked.
-    if (win.isVisible() && frontWindow.isAbove(win.getNativeWindowHandle().readBigInt64LE())) win.moveTop()
+    if (win.isVisible() && frontWindow.isAbove(handle())) win.moveTop()
     if (followGame()) void deactivate()
   }, GAME_CHECK_MS)
 }

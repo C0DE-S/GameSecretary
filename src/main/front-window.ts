@@ -23,8 +23,8 @@ export interface FrontWindowApi {
   remember(): void
   /** Windows does not do this by itself when an always-on-top window is hidden. */
   restore(): void
-  /** Whether no other program has the keyboard. */
-  isStuck(): boolean
+  /** Whether the given window has the keyboard, or none at all. */
+  isStuck(window: bigint): boolean
   /** The window in front, or null when it is this app's own or has not changed since the last call. */
   changed(): FrontWindowInfo | null
   /** Where the window in front is, in physical pixels, when it belongs to another program. */
@@ -104,9 +104,9 @@ function loadWindows(): FrontWindowApi {
       // Kept for the next time: right after closing, Windows may name no window at all.
       if (previous && isWindow(previous)) setForeground(previous)
     },
-    isStuck() {
+    isStuck(target) {
       const window = getForeground() as Handle
-      return !window || processOf(window) === process.pid
+      return !window || BigInt(window) === target
     },
     changed() {
       const window = getForeground() as Handle

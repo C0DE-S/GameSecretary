@@ -134,12 +134,13 @@ export function Calculator(): ReactNode {
           <IconButton icon={Delete} label={t('delete')} className="size-6!" onClick={() => press('back')} />
         </div>
       </div>
-      <div className="grid grid-cols-4 gap-1.5">
+      {/* The keys get lower before any of them is cut off. */}
+      <div className="grid min-h-0 shrink grid-cols-4 grid-rows-[repeat(5,minmax(1.5rem,2.5rem))] gap-1.5">
         {KEYS.map((key) => (
           <button
             key={key}
             type="button"
-            className={`btn h-10 min-h-0 p-0 text-lg font-medium ${
+            className={`btn h-full min-h-0 p-0 text-lg font-medium ${
               key === '=' ? 'btn-primary' : /[\d.]/.test(key) ? '' : 'bg-base-300'
             }`}
             onClick={() => press(key)}

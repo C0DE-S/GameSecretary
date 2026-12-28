@@ -129,3 +129,44 @@ test('many timers and counters with long names stay usable', async () => {
 
   expect(await page.locator('[data-counter]').first().evaluate((e) => { const b = e.querySelector('button[aria-label="1増やす"]')!.getBoundingClientRect(); const s = e.closest('section')!.getBoundingClientRect(); return b.right <= s.right && b.width > 10 })).toBe(true)
 })
+
+for (const [scale, pinned] of [[1, false], [1, true], [1.5, true]] as const) {
+  test(`no button is cut off in windows as small as they get, at ${scale * 100}%${pinned ? ' and pinned' : ''}`, async () => {
+    const kinds = ['note', 'todo', 'calc', 'timer', 'counter', 'web']
+    await startWith({
+      settings: { scale },
+      notes: [{ id: 'n', title: 'とても長い名前のメモをここに書いておく', elements: [] }],
+      todoLists: [list({ repeat: { every: 'day', hour: 5, day: 1 } })],
+      timers: [timer({}), timer({ id: 'u', duration: 0 })],
+      counters: [{ id: 'c', notebookId: '', name: 'デス', value: 12345, target: 20000 }],
+      // Smaller than allowed, as if they had been saved with smaller text.
+      widgets: kinds.map((kind) => widget(kind, kind === 'note' ? 'n' : kind === 'todo' ? 'l' : '', { x: 300, w: 1, h: 1, pinned }))
+    })
+    await expect(page.locator('[data-widget]')).toHaveCount(kinds.length)
+    for (const kind of kinds) {
+      const frame = page.locator(`[data-widget=${kind}]`)
+      await frame.locator('.title-bar').dispatchEvent('pointerdown', { button: 0, pointerId: 1 })
+      await expect(frame).toHaveAttribute('data-front', 'true')
+      const corner = (await frame.locator('[data-resize]').boundingBox())!
+      await page.mouse.move(corner.x + 5, corner.y + 5)
+      await page.mouse.down()
+      await page.mouse.move(310, 60, { steps: 5 })
+      await page.mouse.up()
+      const cut = await frame.evaluate((el) => {
+        const outer = el.getBoundingClientRect()
+        const scrolls = (e: Element): boolean => {
+          for (let p = e.parentElement; p && p !== el; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return true
+          return false
+        }
+        return [...el.querySelectorAll('button, input:not([type=color], [type=file]), select')]
+          .filter((e) => !scrolls(e))
+          .filter((e) => {
+            const r = e.getBoundingClientRect()
+            return r.left < outer.left || r.right > outer.right + 0.5 || r.top < outer.top || r.bottom > outer.bottom + 0.5 || r.width < 12 || r.height < 12
+          })
+          .map((e) => e.getAttribute('aria-label') || e.textContent)
+      })
+      expect(cut, kind).toEqual([])
+    }
+  })
+}

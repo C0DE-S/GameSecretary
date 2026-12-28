@@ -22,7 +22,10 @@ import { TimerPanel } from './TimerPanel'
 import { TodoPanel } from './TodoPanel'
 import { WebPanel } from './WebPanel'
 
-const MIN = { note: [320, 220], todo: [290, 200], calc: [250, 380], timer: [290, 180], counter: [290, 160], web: [360, 260] } as const
+/** The smallest size that shows every button and a little of the contents, with text at 100%. */
+const MIN = { note: [330, 230], todo: [300, 210], calc: [250, 340], timer: [340, 190], counter: [320, 170], web: [360, 260] } as const
+/** The transparency slider of a pinned window needs a line of its own. */
+const PINNED_LINE = 32
 const EDGE = 12
 const SNAP = 10
 
@@ -72,6 +75,7 @@ export function WidgetFrame({ widget, z, viewport, front, hidden = false }: {
   const t = useT()
   const active = useApp((s) => s.mode === 'active')
   const previewing = useApp((s) => s.previewing)
+  const scale = useApp((s) => s.data.settings.scale)
   // A web page has a background of its own, so it can only fade as a whole.
   const solidText = useApp((s) => s.data.settings.solidText) && widget.kind !== 'web'
   const least = solidText ? 0 : 0.2
@@ -80,9 +84,11 @@ export function WidgetFrame({ widget, z, viewport, front, hidden = false }: {
   const list = useApp((s) => (widget.kind === 'todo' ? s.data.todoLists.find((l) => l.id === widget.refId) : undefined))
   const [vw, vh] = viewport
 
+  // Larger text needs more room, also in a window that was made small before.
+  const [minW, minH] = [MIN[widget.kind][0], MIN[widget.kind][1] + (widget.pinned ? PINNED_LINE : 0)].map((n) => Math.round(n * scale))
   // Only the drawing is limited to the screen. The saved place stays valid for a larger one.
-  const w = Math.min(widget.w, vw - 2 * EDGE)
-  const h = Math.min(widget.h, vh - 2 * EDGE)
+  const w = Math.min(Math.max(widget.w, minW), vw - 2 * EDGE)
+  const h = Math.min(Math.max(widget.h, minH), vh - 2 * EDGE)
   const x = clamp(widget.x, 0, vw - w)
   const y = clamp(widget.y, 0, vh - h)
 
@@ -109,7 +115,6 @@ export function WidgetFrame({ widget, z, viewport, front, hidden = false }: {
   const startResize = (e: PointerEvent, horizontal: boolean, vertical: boolean): void => {
     if (e.button !== 0) return
     e.preventDefault()
-    const [minW, minH] = MIN[widget.kind]
     trackDrag(e, (dx, dy) =>
       updateWidget(widget.id, {
         x,
@@ -142,7 +147,7 @@ export function WidgetFrame({ widget, z, viewport, front, hidden = false }: {
           {!widget.refId ? (
             <span className="flex-1 truncate font-semibold">{fallback}</span>
           ) : (
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1 overflow-hidden">
               <input
                 className="field-sizing-content max-w-full min-w-16 rounded bg-transparent px-1 font-semibold text-ellipsis placeholder:text-base-content/70"
                 value={title}
