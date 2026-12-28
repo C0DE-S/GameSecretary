@@ -48,10 +48,10 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 app.commandLine.appendSwitch('disable-component-update')
 if (process.env.GS_DATA_DIR) app.setPath('userData', process.env.GS_DATA_DIR)
 const dataDir = join(app.getPath('userData'), 'data')
+// The graphics card may show the overlay and a browser below it as separate layers. The see-through parts
+// then flicker whenever it changes how it does that, so it is only used when asked for.
+// (Keeping the card but turning off "direct composition" is no way out: it crashes when the window is resized.)
 if (!wantsGpu(dataDir)) app.disableHardwareAcceleration()
-// Otherwise the graphics card may show the overlay and a browser below it as separate layers, and the
-// see-through parts flicker whenever it changes how it does that.
-if (process.platform === 'win32' && !process.env.GS_DCOMP) app.commandLine.appendSwitch('disable-direct-composition')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'gs-image', privileges: { standard: true, secure: true } }])
 
@@ -103,9 +103,7 @@ function overlayArea({ bounds, workArea }: Display): Rectangle {
     x: Math.round(x + width * (width > height ? part : 0.5)),
     y: Math.round(y + height * (width > height ? 0.5 : part))
   }))
-  if (frontWindow.taskbarAt(points)) return workArea
-  const cut = Number(process.env.GS_SHRINK ?? 0)
-  return cut < 0 ? { ...bounds, y: bounds.y - cut, height: bounds.height + cut } : { ...bounds, height: bounds.height - cut }
+  return frontWindow.taskbarAt(points) ? workArea : bounds
 }
 
 const sameArea = (a: Rectangle, b: Rectangle): boolean =>
@@ -116,14 +114,6 @@ const handle = (): bigint => win.getNativeWindowHandle().readBigInt64LE()
 function raise(): void {
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setSkipTaskbar(true)
-}
-
-/** With `forward`, the page still learns where the mouse is. */
-function letClicksThrough(forward: boolean): void {
-  win.setIgnoreMouseEvents(true, { forward })
-  // Windows shows nothing of such a window without an opacity when the graphics card draws it.
-  // Without the card it is the other way around.
-  if (process.platform === 'win32' && app.getGPUFeatureStatus().gpu_compositing.startsWith('enabled')) win.setOpacity(1)
 }
 
 let renderToken = 0
@@ -173,7 +163,7 @@ async function deactivate(giveBack = true): Promise<void> {
   win.setFocusable(false)
   void freeKeyboard()
   if (!hasPins || !pinsVisible) return
-  letClicksThrough(state.settings.clickablePins)
+  win.setIgnoreMouseEvents(true, { forward: state.settings.clickablePins })
   raise()
   win.showInactive()
 }
@@ -355,7 +345,7 @@ async function showBriefly(ms = 2300): Promise<void> {
   if (showing) return
   briefToken = token
   win.setBounds(overlayArea(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())))
-  letClicksThrough(false)
+  win.setIgnoreMouseEvents(true)
   win.setFocusable(false)
   raise()
   win.showInactive()

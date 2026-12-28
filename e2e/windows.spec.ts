@@ -57,11 +57,6 @@ test('a pinned note stays above the game while the game gets every key and click
   const note = page.locator('[data-widget=note]')
   await note.getByRole('button', { name: 'ゲーム中も表示' }).click()
   photograph('open')
-  // Drawn by the card where there is one, but not on a layer of its own, which flickers above browsers.
-  const gpu = await app.evaluate(({ app: a }) => a.getGPUFeatureStatus().gpu_compositing)
-  expect(gpu.startsWith('enabled')).toBe(!!process.env.GS_ARGS)
-  const info = JSON.stringify(await app.evaluate(({ app: a }) => a.getGPUInfo('complete')))
-  expect(info).toContain('"directComposition":false')
   const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor)
 
   pressHotkey('g')
@@ -283,10 +278,16 @@ test('leaves the taskbar free on the desktop, and closes when it is used', async
   photograph('on-desktop-closed')
 })
 
-test('the graphics card is left alone when asked to', async () => {
-  test.skip(!process.env.GS_ARGS, 'Needs a graphics card, or Windows standing in for one')
+test('the graphics card is used only when asked for', async () => {
   const compositing = (): Promise<string> => app.evaluate(({ app: a }) => a.getGPUFeatureStatus().gpu_compositing)
-  expect(await compositing()).toMatch(/^enabled/)
+  const wanted = !!process.env.GS_ARGS
+  // Also after the window took the size of the screen, and while the game covers it.
+  for (let i = 0; i < 4; i++) {
+    expect(await compositing()).toMatch(wanted ? /^enabled/ : /^disabled/)
+    pressHotkey('g')
+    await page.waitForTimeout(700)
+  }
+  if (!wanted) return
   await page.getByRole('button', { name: '設定' }).click()
   await page.getByRole('tab', { name: '全般' }).click()
   await page.getByLabel(/^グラフィックアクセラレーション/).uncheck()
@@ -294,8 +295,4 @@ test('the graphics card is left alone when asked to', async () => {
   await app.close()
   ;({ app, page } = await launchApp(dir))
   expect(await compositing()).toMatch(/^disabled/)
-  await page.getByRole('button', { name: 'メモ', exact: true }).click()
-  await page.locator('[data-widget=note]').getByRole('button', { name: 'ゲーム中も表示' }).click()
-  pressHotkey('g')
-  await expect.poll(() => windowState(app)).toEqual({ visible: true, focusable: false, onTop: true })
 })

@@ -19,9 +19,9 @@ const isData = (value: unknown): value is { notes: unknown[] } =>
 export function wantsGpu(dir: string): boolean {
   try {
     const data = JSON.parse(readFileSync(join(dir, DATA_FILE), 'utf8')) as Partial<AppState> | null
-    return data?.settings?.gpu !== false
+    return data?.settings?.gpu === true
   } catch {
-    return true
+    return false
   }
 }
 

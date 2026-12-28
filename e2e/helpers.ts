@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
@@ -9,11 +9,16 @@ export const newDataDir = (): string => mkdtempSync(join(tmpdir(), 'gs-e2e-'))
 export async function launchApp(dir: string): Promise<{ app: ElectronApplication; page: Page }> {
   // GS_APP points at a packaged build. Without it, the output of "npm run build" is tested.
   const packaged = process.env.GS_APP
-  // Such as those that make a computer without a graphics card draw like one that has it.
-  const extra = process.env.GS_ARGS ? process.env.GS_ARGS.split(' ') : []
+  // These make a computer without a graphics card draw like one that has it.
+  const gpu = process.env.GS_ARGS ? process.env.GS_ARGS.split(' ') : []
+  const file = join(dir, 'data', 'data.json')
+  if (gpu.length && !existsSync(file)) {
+    mkdirSync(join(dir, 'data'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ notes: [], settings: { gpu: true } }))
+  }
   const app = await _electron.launch({
     executablePath: packaged,
-    args: [...(packaged ? [] : ['.']), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--lang=ja', ...extra],
+    args: [...(packaged ? [] : ['.']), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--lang=ja', ...gpu],
     env: { ...(process.env as Record<string, string>), GS_DATA_DIR: dir }
   })
   const page = await app.firstWindow()

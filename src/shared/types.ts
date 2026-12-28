@@ -185,7 +185,7 @@ export interface Settings {
   /** Follow the game in front to its notebook. */
   followGame: boolean
   openAtLogin: boolean
-  /** Whether the graphics card draws the overlay. Read when the app starts. */
+  /** Whether the graphics card draws the overlay, which can flicker above browsers. Read when the app starts. */
   gpu: boolean
   /** Loudness of the timer, 0 to 1. */
   volume: number

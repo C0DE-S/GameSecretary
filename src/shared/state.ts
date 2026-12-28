@@ -53,7 +53,7 @@ export function defaultSettings(lang: Lang): Settings {
     clickablePins: false,
     followGame: true,
     openAtLogin: false,
-    gpu: true,
+    gpu: false,
     volume: 0.5,
     hotkeys: { ...DEFAULT_HOTKEYS },
     welcomed: false,
