@@ -103,7 +103,9 @@ function overlayArea({ bounds, workArea }: Display): Rectangle {
     x: Math.round(x + width * (width > height ? part : 0.5)),
     y: Math.round(y + height * (width > height ? 0.5 : part))
   }))
-  return frontWindow.taskbarAt(points) ? workArea : bounds
+  if (frontWindow.taskbarAt(points)) return workArea
+  const cut = Number(process.env.GS_SHRINK ?? 0)
+  return cut < 0 ? { ...bounds, y: bounds.y - cut, height: bounds.height + cut } : { ...bounds, height: bounds.height - cut }
 }
 
 const sameArea = (a: Rectangle, b: Rectangle): boolean =>

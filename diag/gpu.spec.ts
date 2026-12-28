@@ -8,13 +8,13 @@ $i = New-Object System.Drawing.Bitmap 1,1
 [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(${Math.round(x)}, ${Math.round(y)}, 0, 0, $i.Size)
 $c = $i.GetPixel(0,0); "$($c.R),$($c.G),$($c.B)"`).trim()
 const CASES: [string, 'before' | 'after' | 'maximized', string[], Record<string, string>][] = [
-  ['nodcomp before', 'before', [], {}],
-  ['dcomp before', 'before', [], { GS_DCOMP: '1' }],
-  ['nodcomp after', 'after', [], {}],
-  ['dcomp after', 'after', [], { GS_DCOMP: '1' }],
-  ['nodcomp maximized', 'maximized', [], {}],
-  ['nodcomp noocclusion', 'before', ['--disable-features=CalculateNativeWinOcclusion'], {}],
-  ['nodcomp vlog', 'before', ['--v=1', '--vmodule=*gpu*=2,*angle*=2,*gl*=1'], {}]
+  ['nodcomp shrink1 before', 'before', [], { GS_SHRINK: '1' }],
+  ['nodcomp shrink1 after', 'after', [], { GS_SHRINK: '1' }],
+  ['nodcomp shrink-1 before', 'before', [], { GS_SHRINK: '-1' }],
+  ['nodcomp shrink48 before', 'before', [], { GS_SHRINK: '48' }],
+  ['nodcomp shrink1 dbg', 'before', ['--v=1'], { GS_SHRINK: '1' }],
+  ['nodcomp d3d9', 'before', ['--use-angle=d3d9'], {}],
+  ['nodcomp again', 'before', [], {}]
 ]
 for (const [name, when, extra, env] of CASES)
   test(name, async () => {
@@ -23,7 +23,7 @@ for (const [name, when, extra, env] of CASES)
     let g = when === 'after' ? undefined : start()
     if (g) { await new Promise((r) => setTimeout(r, 5000)); clickWindows(5, 5) }
     const app = await _electron.launch({ args: ['.', '--lang=ja', ...ARGS, ...extra], env: { ...(process.env as Record<string, string>), ...env, GS_DATA_DIR: dir } })
-    app.process().stderr?.on('data', (d: Buffer) => { for (const l of String(d).split('\n')) if (/gpu|angle|gl_|dxgi|d3d|lost|swap/i.test(l)) console.log(name, 'ERR', l.slice(0, 260)) })
+    app.process().stderr?.on('data', (d: Buffer) => { for (const l of String(d).split('\n')) if (/gpu_process_host|angle|dxgi|d3d11|lost|swap.?chain/i.test(l) && !/Histogram/.test(l)) console.log(name, 'ERR', l.slice(0, 260)) })
     const page = await app.firstWindow()
     await page.waitForSelector('[data-mode=active]')
     const status = async (at: string) => console.log('STATUS', name, at, await app.evaluate(({ app: a }) => [a.getGPUFeatureStatus().gpu_compositing, a.getAppMetrics().filter((m) => m.type === 'GPU').map((m) => m.pid).join()].join(' | ')))
