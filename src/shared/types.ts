@@ -248,6 +248,7 @@ export type OverlayEvent =
   | { type: 'shot'; shot: Shot }
   | { type: 'image'; image: ImageRef }
   | { type: 'newNote' }
+  | { type: 'togglePins' }
   | { type: 'counterUp' }
   | { type: 'timer' }
   | { type: 'ring'; id: string }
@@ -273,6 +274,8 @@ export interface GsApi {
   applySettings(settings: Settings): Promise<HotkeyAction[]>
   suspendHotkeys(suspended: boolean): void
   setMode(mode: Mode): void
+  /** Shows or hides everything pinned. Done once the closed overlay looks that way. */
+  setPinsVisible(visible: boolean): Promise<void>
   /** Shows a message over the game for a moment. */
   showBriefly(ms: number): void
   modeRendered(token: number, hasPins: boolean): void

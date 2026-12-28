@@ -16,7 +16,9 @@ import {
   tidyUp,
   toast,
   toggleLastTimer,
-  useApp
+  togglePins,
+  useApp,
+  withoutPinsNews
 } from './store'
 import { endDrags } from './drag'
 import './styles.css'
@@ -37,7 +39,7 @@ async function start(): Promise<void> {
             window.gs.discardShot()
             endDrags()
             void saveNow()
-          } else set({ mode: 'active', played: { ms: event.playedMs, at: Date.now() } })
+          } else set({ mode: 'active', pinsVisible: event.pinsVisible, toasts: withoutPinsNews(), played: { ms: event.playedMs, at: Date.now() } })
           startListsOver()
           // Two frames: one to draw, one to be sure it reached the screen.
           requestAnimationFrame(() =>
@@ -56,6 +58,9 @@ async function start(): Promise<void> {
         }
         case 'game':
           followGame(event.game)
+          break
+        case 'togglePins':
+          void togglePins()
           break
         case 'counterUp':
           countUp()

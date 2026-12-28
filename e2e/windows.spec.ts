@@ -83,6 +83,51 @@ test('a pinned note stays above the game while the game gets every key and click
   await expect(page.locator('textarea.note-text')).toHaveValue('ボスの弱点は炎。\n左の柱の裏に宝箱がある。')
 })
 
+test('a pinned note stays above a game that is always on top, and beside another overlay', async () => {
+  const onTop = join(dir, 'on-top.log')
+  const topGame = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'e2e/fake-game.ps1', '-Log', onTop, '-OnTop'])
+  const topLog = (): string => (existsSync(onTop) ? readFileSync(onTop, 'utf8') : '')
+  let overlay: ChildProcess | undefined
+  try {
+    await expect.poll(topLog, { timeout: 20_000 }).toContain('ready')
+    // Starting the game closed the overlay.
+    await expect(page.locator('[data-mode=passive]')).toBeAttached()
+    pressHotkey('n')
+    await expect(page.locator('textarea.note-text')).toBeFocused()
+    await page.keyboard.insertText('最前面のゲーム')
+    const note = page.locator('[data-widget=note]')
+    await note.getByRole('button', { name: 'ゲーム中も表示' }).click()
+    pressHotkey('g')
+    await expect.poll(() => windowState(app)).toEqual({ visible: true, focusable: false, onTop: true })
+    await page.waitForTimeout(500)
+    const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor)
+    const box = (await note.boundingBox())!
+    const onNote: [number, number] = [(box.x + box.width / 2) * scale, (box.y + box.height / 2) * scale]
+
+    // Windows raises a window that is clicked.
+    clickWindows(20, 20)
+    await expect.poll(topLog).toContain('click 20 20')
+    console.log('Right after the click:', photograph('always-on-top-clicked', [onNote])[0])
+    await page.waitForTimeout(1500)
+    expect(photograph('always-on-top', [onNote])[0]).not.toBe(GAME_COLOR)
+
+    // Discord's overlay is a see-through window on top of everything that lets clicks through.
+    const shown = join(dir, 'overlay.log')
+    overlay = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'e2e/fake-overlay.ps1', '-Log', shown])
+    await expect.poll(() => existsSync(shown), { timeout: 20_000 }).toBe(true)
+    await page.waitForTimeout(1500)
+    const [noteNow, badge, beside] = photograph('other-overlay', [onNote, [60, 60], [60, 300]])
+    expect(noteNow).not.toBe(GAME_COLOR)
+    expect(badge).toBe('255,140,0')
+    expect(beside).toBe(GAME_COLOR)
+    clickWindows(Math.round(onNote[0]), Math.round(onNote[1]))
+    await expect.poll(() => topLog().split('click').length).toBe(3)
+  } finally {
+    topGame.kill()
+    overlay?.kill()
+  }
+})
+
 test('closing the overlay gives the keyboard back without a click', async () => {
   pressHotkey('g')
   await expect.poll(async () => (await windowState(app)).visible).toBe(false)

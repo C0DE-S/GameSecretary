@@ -24,6 +24,7 @@ import type {
   Widget,
   WidgetKind
 } from '../../shared/types'
+import { hotkeyLabel } from './hotkeys'
 import { translate, type Key } from './i18n'
 import { chime } from './sound'
 
@@ -331,6 +332,33 @@ export function focusWidget(id: string): void {
   if (!widget) return
   if (widget.kind === 'note' && get().currentNoteId !== widget.refId) set({ currentNoteId: widget.refId })
   if (widgets.at(-1) !== widget) setData({ widgets: [...widgets.filter((w) => w !== widget), widget] })
+}
+
+/** Keeps a window visible over the game, or no longer. */
+export function togglePin(widget: Widget): void {
+  updateWidget(widget.id, { pinned: !widget.pinned })
+  // Someone who asks for this wants to see it, even if everything was hidden earlier.
+  if (!widget.pinned && !get().pinsVisible) void setPinsVisible(true)
+}
+
+/** Messages that hold no longer once this changes, or that the open overlay shows by itself. */
+export const withoutPinsNews = (): Toast[] => get().toasts.filter((t) => t.tag !== 'pins')
+
+export function setPinsVisible(pinsVisible: boolean): Promise<void> {
+  set({ pinsVisible, toasts: withoutPinsNews() })
+  return window.gs.setPinsVisible(pinsVisible)
+}
+
+/** The shortcut: hides everything pinned or brings it back, and says so when there is nothing to see. */
+export async function togglePins(): Promise<void> {
+  const { data, pinsVisible } = get()
+  const any = shownWidgets(data).some((w) => w.pinned)
+  await setPinsVisible(!any || !pinsVisible)
+  const now = get()
+  if (any && (now.pinsVisible || now.mode === 'active')) return
+  const key = hotkeyLabel(data.settings.hotkeys.togglePins)
+  toast(any ? (key ? 'pinsHiddenKey' : 'pinsHidden') : 'nothingPinned', { values: { key }, tag: 'pins', ms: 5000 })
+  window.gs.showBriefly(5000)
 }
 
 export function closeWidget(id: string): void {

@@ -8,6 +8,7 @@ import {
   deleteDocument,
   focusWidget,
   noteName,
+  togglePin,
   updateNote,
   updateTodoList,
   updateWidget,
@@ -59,10 +60,12 @@ const fade = (opacity: number, solidText: boolean): CSSProperties =>
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
 
-export function WidgetFrame({ widget, z, viewport, hidden = false }: {
+export function WidgetFrame({ widget, z, viewport, front, hidden = false }: {
   widget: Widget
   z: number
   viewport: [number, number]
+  /** The window in use, above all others. */
+  front: boolean
   /** Out of sight, but kept as it is. */
   hidden?: boolean
 }): ReactNode {
@@ -127,13 +130,15 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
       className={`panel absolute flex flex-col overflow-hidden ${seeThrough && solidText ? 'solid-text' : ''}`}
       data-widget={widget.kind}
       data-id={widget.id}
+      data-front={(active && front) || undefined}
       aria-label={title || fallback}
       // Over the game, a window takes no more room than its contents need.
       style={{ left: x, ...(active || !atBottom ? { top: y } : { bottom: vh - y - h }), width: w, height: active || widget.kind === 'web' ? h : 'auto', maxHeight: h, zIndex: z, visibility: hidden ? 'hidden' : undefined, ...(seeThrough && fade(Math.max(least, widget.opacity), solidText)) }}
       onPointerDownCapture={() => active && focusWidget(widget.id)}
+      onFocusCapture={() => active && focusWidget(widget.id)}
     >
       {active ? (
-        <header className="flex cursor-move items-center gap-0.5 py-1 pr-1 pl-3" onPointerDown={startMove}>
+        <header className="title-bar flex cursor-move items-center gap-0.5 py-1 pr-1 pl-3" onPointerDown={startMove}>
           {!widget.refId ? (
             <span className="flex-1 truncate font-semibold">{fallback}</span>
           ) : (
@@ -155,7 +160,7 @@ export function WidgetFrame({ widget, z, viewport, hidden = false }: {
             className="icon-btn w-auto! gap-1 px-2 text-sm whitespace-nowrap grid-flow-col!"
             title={t(widget.pinned ? 'unpin' : 'pin')}
             aria-pressed={widget.pinned}
-            onClick={() => updateWidget(widget.id, { pinned: !widget.pinned })}
+            onClick={() => togglePin(widget)}
           >
             <Pin size="1.1em" fill={widget.pinned ? 'currentColor' : 'none'} />
             {t('pin')}

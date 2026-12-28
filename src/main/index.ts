@@ -231,6 +231,8 @@ function watchGame(): void {
     // The pinned items of the new game may differ, so show the closed overlay again.
     if (mode !== 'passive' || capturing) return
     fitArea()
+    // Some games are always on top as well, and rise above the overlay when they are clicked.
+    if (win.isVisible() && frontWindow.isAbove(win.getNativeWindowHandle().readBigInt64LE())) win.moveTop()
     if (followGame()) void deactivate()
   }, GAME_CHECK_MS)
 }
@@ -303,23 +305,27 @@ async function capture(kind: 'region' | 'instant'): Promise<void> {
 }
 
 let briefUntil = 0
+/** The closed overlay that a message is being shown over. */
+let briefToken = -1
 
 /** Lets a message appear over the game, without taking the keyboard. */
 async function showBriefly(ms = 2300): Promise<void> {
-  const showing = briefUntil > 0
-  if (!showing && win.isVisible()) return
-  briefUntil = Math.max(briefUntil, Date.now() + ms)
-  if (showing) return
   const token = renderToken
+  const showing = briefToken === token
+  if (!showing && win.isVisible()) return
+  briefUntil = Math.max(showing ? briefUntil : 0, Date.now() + ms)
+  if (showing) return
+  briefToken = token
   win.setBounds(overlayArea(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())))
   win.setIgnoreMouseEvents(true)
   win.setFocusable(false)
   raise()
   win.showInactive()
-  while (Date.now() < briefUntil && token === renderToken) await wait(200)
-  briefUntil = 0
+  while (token === renderToken && Date.now() < briefUntil) await wait(200)
   // Skip if the overlay was opened or closed in the meantime.
-  if (token === renderToken && mode === 'passive') void deactivate()
+  if (token !== renderToken) return
+  briefToken = -1
+  if (mode === 'passive') void deactivate()
 }
 
 // ---- Timers ---------------------------------------------------------------
@@ -377,10 +383,7 @@ const hotkeyHandlers: Record<HotkeyAction, () => void> = {
   captureRegion: () => void capture('region'),
   captureInstant: () => void capture('instant'),
   newNote: () => void activate().then(() => send({ type: 'newNote' })),
-  togglePins: () => {
-    pinsVisible = !pinsVisible
-    if (mode === 'passive') void deactivate()
-  },
+  togglePins: () => send({ type: 'togglePins' }),
   counterUp: () => send({ type: 'counterUp' }),
   timer: () => send({ type: 'timer' })
 }
@@ -419,13 +422,20 @@ function registerHotkeys(): void {
 function updateTray(): void {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(trayIcon).resize({ width: 32, height: 32 }))
-    tray.setToolTip('GameSecretary')
     tray.on('click', hotkeyHandlers.toggle)
   }
   const ja = state.settings.lang === 'ja'
+  const hidden = ja ? '「ゲーム中も表示」を隠しています' : 'What you show in game is hidden'
+  tray.setToolTip(pinsVisible ? 'GameSecretary' : `GameSecretary\n${hidden}`)
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: ja ? 'GameSecretaryを開く' : 'Open GameSecretary', click: () => void activate() },
+      {
+        label: ja ? '「ゲーム中も表示」にしたものを見せる' : 'Show what is visible in game',
+        type: 'checkbox',
+        checked: pinsVisible,
+        click: hotkeyHandlers.togglePins
+      },
       { type: 'separator' },
       { label: ja ? '終了' : 'Quit', click: () => app.quit() }
     ])
@@ -505,6 +515,11 @@ function registerIpc(): void {
     else registerHotkeys()
   })
   ipcMain.on('setMode', (_e, next: Mode) => void setMode(next === 'active' ? 'active' : 'passive'))
+  ipcMain.handle('setPinsVisible', async (_e, visible: boolean) => {
+    pinsVisible = visible
+    updateTray()
+    if (mode === 'passive') await deactivate()
+  })
   ipcMain.on('modeRendered', (_e, token: number, hasPins: boolean) => {
     if (token === renderToken) onRendered?.(hasPins)
   })

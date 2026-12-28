@@ -70,6 +70,66 @@ test('keeps a pinned note on screen during play, and only that', async () => {
   await expect.poll(async () => (await windowState(app)).visible).toBe(false)
 })
 
+test('says when pinned windows are hidden, and how to get them back', async () => {
+  const status = page.getByRole('status')
+  await button(/^メモ$/).click()
+  await page.keyboard.type('hidden note')
+  const pin = button('ゲーム中も表示')
+
+  // Nothing is pinned yet, so there is nothing to hide. This must not swallow a pin made later.
+  await setMode(page, 'passive')
+  pressHotkey('h')
+  await expect(status).toContainText('ものがありません')
+  await setMode(page, 'active')
+  await pin.click()
+  await setMode(page, 'passive')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(true)
+  await expect(page.locator('[data-widget=note]')).toBeVisible()
+
+  pressHotkey('h')
+  await expect(page.locator('[data-widget=note]')).toHaveCount(0)
+  await expect(status).toContainText('もう一度 Ctrl + Alt + H を押すと戻ります')
+  await expect.poll(async () => (await windowState(app)).visible).toBe(true)
+  pressHotkey('h')
+  await expect(page.locator('[data-widget=note]')).toBeVisible()
+  await expect(status).toHaveText('')
+
+  // The open overlay says so too, for as long as it lasts.
+  pressHotkey('h')
+  await expect(page.locator('[data-widget=note]')).toHaveCount(0)
+  await setMode(page, 'active')
+  await expect(status).toContainText('隠しています')
+  await button('表示する').click()
+  await expect(status).toHaveText('')
+  await setMode(page, 'passive')
+  await expect(page.locator('[data-widget=note]')).toBeVisible()
+
+  // Pinning something shows it, whatever was hidden before.
+  await setMode(page, 'active')
+  pressHotkey('h')
+  await expect(status).toContainText('隠しています')
+  await button('電卓').click()
+  await page.locator('[data-widget=calc]').getByRole('button', { name: 'ゲーム中も表示' }).click()
+  await expect(status).toHaveText('')
+  await setMode(page, 'passive')
+  await expect(page.locator('[data-widget=calc]')).toBeVisible()
+})
+
+test('the window in use stands out', async () => {
+  await button(/^メモ$/).click()
+  await button(/^メモ$/).click()
+  const [first, second] = [page.locator('[data-widget=note]').nth(0), page.locator('[data-widget=note]').nth(1)]
+  await expect(page.locator('[data-front]')).toHaveCount(1)
+  for (const note of [first, second, first]) {
+    await note.locator('.title-bar').click({ position: { x: 4, y: 12 } })
+    await expect(note).toHaveAttribute('data-front', 'true')
+    await expect(page.locator('[data-front]')).toHaveCount(1)
+  }
+  // Also when the keyboard moves on to another window.
+  await second.getByRole('textbox').first().focus()
+  await expect(second).toHaveAttribute('data-front', 'true')
+})
+
 test('clips the screen into a note, draws on it, and undoes', async () => {
   await button(/^(スクショ|Capture)$/).click()
   const layer = page.locator('[data-capture]')

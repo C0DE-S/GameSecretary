@@ -101,6 +101,18 @@ body {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
 }
 
+/* The window in use stands out from the others, like the active window on the desktop. */
+[data-front] {
+  border-color: var(--color-primary);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.45);
+}
+[data-front] > .title-bar {
+  background: color-mix(in oklab, var(--color-primary) 24%, transparent);
+}
+[data-widget]:not([data-front]) > .title-bar {
+  opacity: 0.6;
+}
+
 /* Over the game: only the surface lets the game show through. A halo keeps the text readable on any picture. */
 .solid-text {
   --panel-opacity: var(--fade);

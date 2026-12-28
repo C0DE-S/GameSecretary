@@ -27,6 +27,8 @@ export interface FrontWindowApi {
   changed(): FrontWindowInfo | null
   /** Where the window in front is, in physical pixels, when it belongs to another program. */
   otherApp(): Rect | null
+  /** Whether the program in front lies above the given window. Other overlays do not count. */
+  isAbove(window: bigint): boolean
   /** Whether the taskbar can be seen at one of these places, given in physical pixels. */
   taskbarAt(points: { x: number; y: number }[]): boolean
   /** Whether a key, given by its Windows number, is being held down. */
@@ -35,7 +37,10 @@ export interface FrontWindowApi {
 
 /** Helpers of Windows that work on top of the overlay, so they are no reason to close it. */
 const HELPERS = /[\\/](snippingtool|screenclippinghost|textinputhost)\.exe$/i
+/** Discord shows its overlay in a window of its own, which is meant to be on top while it is used. */
+const OVERLAYS = /[\\/]discord\w*\.exe$/i
 const ROOT = 2
+const NEXT_BELOW = 2
 
 const QUERY_LIMITED_INFORMATION = 0x1000
 const PATH_LENGTH = 1024
@@ -57,6 +62,7 @@ function loadWindows(): FrontWindowApi {
   const getPath = kernel32.func(
     'bool __stdcall QueryFullProcessImageNameW(intptr_t process, uint32_t flags, _Out_ uint16_t *path, _Inout_ uint32_t *length)'
   )
+  const getWindow = user32.func('intptr_t __stdcall GetWindow(intptr_t window, uint32_t which)')
   const windowAt = user32.func('intptr_t __stdcall WindowFromPoint(POINT point)')
   const getAncestor = user32.func('intptr_t __stdcall GetAncestor(intptr_t window, uint32_t kind)')
   const getClass = user32.func('int __stdcall GetClassNameW(intptr_t window, _Out_ uint16_t *name, int length)')
@@ -118,6 +124,16 @@ function loadWindows(): FrontWindowApi {
       const rect = {} as Rect
       return getRect(window, rect) ? rect : null
     },
+    isAbove(target) {
+      const front = getForeground() as Handle
+      const id = front ? processOf(front) : 0
+      if (!id || id === process.pid) return false
+      let window = front
+      while (window && BigInt(window) !== target) window = getWindow(window, NEXT_BELOW) as Handle
+      if (!window) return false
+      const path = pathOf(id)
+      return !HELPERS.test(path) && !OVERLAYS.test(path)
+    },
     taskbarAt(points) {
       return points.some((point) => {
         const window = windowAt(point) as Handle
@@ -133,6 +149,7 @@ const nothing: FrontWindowApi = {
   restore: () => undefined,
   changed: () => null,
   otherApp: () => null,
+  isAbove: () => false,
   taskbarAt: () => true,
   isKeyDown: () => false
 }

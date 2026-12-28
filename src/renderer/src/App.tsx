@@ -3,6 +3,7 @@ import {
   Calculator as CalcIcon,
   Camera,
   ChevronsUpDown,
+  EyeOff,
   Gamepad2,
   Globe,
   GripVertical,
@@ -29,6 +30,7 @@ import {
   dismissToast,
   openTodo,
   openWidget,
+  setPinsVisible,
   shownWidgets,
   updateSettings,
   useApp,
@@ -120,7 +122,7 @@ export function App(): ReactNode {
       {[...shown, ...kept]
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((w) => (
-          <WidgetFrame key={w.id} widget={w} z={widgets.indexOf(w) + 1} viewport={viewport} hidden={kept.includes(w)} />
+          <WidgetFrame key={w.id} widget={w} z={widgets.indexOf(w) + 1} viewport={viewport} front={w === widgets.at(-1)} hidden={kept.includes(w)} />
         ))}
       {active && (
         <div
@@ -287,8 +289,18 @@ function Welcome(): ReactNode {
 function Toasts(): ReactNode {
   const t = useT()
   const toasts = useApp((s) => s.toasts)
+  const pinsHidden = useApp((s) => s.mode === 'active' && !s.pinsVisible && shownWidgets(s.data).some((w) => w.pinned))
   return (
     <div className="flex flex-none flex-col items-center gap-2" role="status">
+      {pinsHidden && (
+        <div className="panel flex max-w-[34rem] items-center gap-3 border-warning! px-4 py-2" style={{ '--panel-opacity': '100%' } as React.CSSProperties}>
+          <EyeOff size="1.3em" className="flex-none text-warning" />
+          <span>{t('pinsHidden')}</span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => void setPinsVisible(true)}>
+            {t('pinsShow')}
+          </button>
+        </div>
+      )}
       {toasts.map((toast) => (
         <div
           key={toast.id}
