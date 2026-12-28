@@ -109,8 +109,6 @@ function overlayArea({ bounds, workArea }: Display): Rectangle {
 const sameArea = (a: Rectangle, b: Rectangle): boolean =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 
-const handle = (): bigint => win.getNativeWindowHandle().readBigInt64LE()
-
 function raise(): void {
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setSkipTaskbar(true)
@@ -171,10 +169,14 @@ async function deactivate(giveBack = true): Promise<void> {
 /** A click at the last moment can bring the closing overlay to the front again. Then the keyboard would be stuck here. */
 async function freeKeyboard(): Promise<void> {
   const token = renderToken
+  let before = ''
   for (const ms of [0, 50, 150, 300]) {
     await wait(ms)
     if (token !== renderToken || win.isDestroyed()) return
-    if (frontWindow.isStuck(handle())) frontWindow.restore()
+    const now = frontWindow.keyboardAt(win.getNativeWindowHandle())
+    // No window at all is normal for a moment, such as with Alt+Tab. Stepping in then would undo the switch.
+    if (now === 'here' || (now === 'nowhere' && before === 'nowhere' && ms >= 150)) frontWindow.restore()
+    before = now
   }
 }
 
@@ -254,9 +256,9 @@ function watchGame(): void {
     // The pinned items of the new game may differ, so show the closed overlay again.
     if (mode !== 'passive' || capturing) return
     fitArea()
-    if (frontWindow.isStuck(handle())) frontWindow.restore()
+    if (frontWindow.keyboardAt(win.getNativeWindowHandle()) !== 'elsewhere') void freeKeyboard()
     // Some games are always on top as well, and rise above the overlay when they are clicked.
-    if (win.isVisible() && frontWindow.isAbove(handle())) win.moveTop()
+    if (win.isVisible() && frontWindow.isAbove(win.getNativeWindowHandle())) win.moveTop()
     if (followGame()) void deactivate()
   }, GAME_CHECK_MS)
 }

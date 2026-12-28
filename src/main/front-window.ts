@@ -23,14 +23,14 @@ export interface FrontWindowApi {
   remember(): void
   /** Windows does not do this by itself when an always-on-top window is hidden. */
   restore(): void
-  /** Whether the given window has the keyboard, or none at all. */
-  isStuck(window: bigint): boolean
+  /** Who has the keyboard: the given window, another one, or none, as for a moment while Windows switches. */
+  keyboardAt(handle: Buffer): 'here' | 'elsewhere' | 'nowhere'
   /** The window in front, or null when it is this app's own or has not changed since the last call. */
   changed(): FrontWindowInfo | null
   /** Where the window in front is, in physical pixels, when it belongs to another program. */
   otherApp(): Rect | null
   /** Whether the program in front lies above the given window. Other overlays do not count. */
-  isAbove(window: bigint): boolean
+  isAbove(handle: Buffer): boolean
   /** Whether the taskbar can be seen at one of these places, given in physical pixels. */
   taskbarAt(points: { x: number; y: number }[]): boolean
   /** Whether a key, given by its Windows number, is being held down. */
@@ -104,9 +104,10 @@ function loadWindows(): FrontWindowApi {
       // Kept for the next time: right after closing, Windows may name no window at all.
       if (previous && isWindow(previous)) setForeground(previous)
     },
-    isStuck(target) {
+    keyboardAt(handle) {
       const window = getForeground() as Handle
-      return !window || BigInt(window) === target
+      if (!window) return 'nowhere'
+      return BigInt(window) === handle.readBigInt64LE() ? 'here' : 'elsewhere'
     },
     changed() {
       const window = getForeground() as Handle
@@ -130,7 +131,8 @@ function loadWindows(): FrontWindowApi {
       const rect = {} as Rect
       return getRect(window, rect) ? rect : null
     },
-    isAbove(target) {
+    isAbove(handle) {
+      const target = handle.readBigInt64LE()
       const front = getForeground() as Handle
       const id = front ? processOf(front) : 0
       if (!id || id === process.pid) return false
@@ -153,7 +155,7 @@ function loadWindows(): FrontWindowApi {
 const nothing: FrontWindowApi = {
   remember: () => undefined,
   restore: () => undefined,
-  isStuck: () => false,
+  keyboardAt: () => 'elsewhere',
   changed: () => null,
   otherApp: () => null,
   isAbove: () => false,
