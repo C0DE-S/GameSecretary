@@ -99,8 +99,8 @@ function loadWindows(): FrontWindowApi {
       if (window && processOf(window) !== process.pid) previous = window
     },
     restore() {
+      // Kept for the next time: right after closing, Windows may name no window at all.
       if (previous && isWindow(previous)) setForeground(previous)
-      previous = 0
     },
     changed() {
       const window = getForeground() as Handle

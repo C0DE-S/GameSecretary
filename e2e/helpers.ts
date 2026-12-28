@@ -10,7 +10,7 @@ export async function launchApp(dir: string): Promise<{ app: ElectronApplication
   // GS_APP points at a packaged build. Without it, the output of "npm run build" is tested.
   const packaged = process.env.GS_APP
   // Such as those that make a computer without a graphics card draw like one that has it.
-  const extra = process.env.GS_ARGS?.split(' ') ?? []
+  const extra = process.env.GS_ARGS ? process.env.GS_ARGS.split(' ') : []
   const app = await _electron.launch({
     executablePath: packaged,
     args: [...(packaged ? [] : ['.']), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--lang=ja', ...extra],

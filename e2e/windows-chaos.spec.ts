@@ -128,9 +128,10 @@ test('the game quitting while the overlay is open does no harm', async () => {
   await expect(page.locator('textarea.note-text')).toBeFocused()
 })
 
-test('random real keys and clicks leave overlay and game working', async () => {
+test('random real keys and clicks leave overlay and game working', async ({}, { repeatEachIndex }) => {
   test.setTimeout(150_000)
-  let seed = 7
+  // Another course with each of --repeat-each.
+  let seed = 7 + repeatEachIndex
   const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
