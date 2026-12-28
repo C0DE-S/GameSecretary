@@ -23,11 +23,14 @@ const visit = async (url: string): Promise<void> => {
   await address().fill(url)
   await address().press('Enter')
 }
-/** Runs code in the web page. */
+/** Runs code in the web page. Gives undefined when there is no answer, as when the page is just being replaced. */
 const inPage = <T>(code: string): Promise<T> =>
   app.evaluate(
     ({ webContents }, script) =>
-      webContents.getAllWebContents().find((c) => c.getType() === 'webview')!.executeJavaScript(script) as Promise<unknown>,
+      Promise.race([
+        webContents.getAllWebContents().find((c) => c.getType() === 'webview')!.executeJavaScript(script) as Promise<unknown>,
+        new Promise((done) => setTimeout(done, 1500))
+      ]),
     code
   ) as Promise<T>
 
