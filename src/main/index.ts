@@ -114,6 +114,14 @@ function raise(): void {
   win.setSkipTaskbar(true)
 }
 
+/** With `forward`, the page still learns where the mouse is. */
+function letClicksThrough(forward: boolean): void {
+  win.setIgnoreMouseEvents(true, { forward })
+  // Windows shows nothing of such a window without an opacity when the graphics card draws it.
+  // Without the card it is the other way around.
+  if (process.platform === 'win32' && app.getGPUFeatureStatus().gpu_compositing.startsWith('enabled')) win.setOpacity(1)
+}
+
 let renderToken = 0
 let onRendered: ((hasPins: boolean) => void) | undefined
 
@@ -158,7 +166,7 @@ async function deactivate(giveBack = true): Promise<void> {
   win.hide()
   win.setFocusable(false)
   if (!hasPins || !pinsVisible) return
-  win.setIgnoreMouseEvents(true, { forward: state.settings.clickablePins })
+  letClicksThrough(state.settings.clickablePins)
   raise()
   win.showInactive()
 }
@@ -246,12 +254,19 @@ const setMode = (next: Mode): Promise<void> => (next === 'active' ? activate() :
 
 // ---- Screenshots --------------------------------------------------------
 
+/** Makes the page invisible or visible again. The window stays as it is, and so does the keyboard. */
+async function showPage(visible: boolean): Promise<void> {
+  const change = win.webContents.executeJavaScript(`
+    document.documentElement.style.opacity = '${visible ? '' : '0'}'
+    new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))`)
+  await Promise.race([change.catch(console.error), wait(500)])
+}
+
 async function grabScreen(display: Display): Promise<NativeImage> {
   const visible = win.isVisible()
   if (visible) {
-    // Opacity keeps focus where it is, but only works on Windows and macOS.
-    if (process.platform === 'linux') win.hide()
-    else win.setOpacity(0)
+    await showPage(false)
+    // Until the monitor shows it as well.
     await wait(80)
   }
   try {
@@ -267,10 +282,7 @@ async function grabScreen(display: Display): Promise<NativeImage> {
     if (!source || source.thumbnail.isEmpty()) throw new Error('No screen image')
     return source.thumbnail
   } finally {
-    if (visible) {
-      if (process.platform === 'linux') win.showInactive()
-      else win.setOpacity(1)
-    }
+    if (visible) await showPage(true)
   }
 }
 
@@ -322,7 +334,7 @@ async function showBriefly(ms = 2300): Promise<void> {
   if (showing) return
   briefToken = token
   win.setBounds(overlayArea(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())))
-  win.setIgnoreMouseEvents(true)
+  letClicksThrough(false)
   win.setFocusable(false)
   raise()
   win.showInactive()
@@ -633,8 +645,6 @@ function createWindow(): Promise<void> {
       webviewTag: true
     }
   })
-  // Without this, Windows shows nothing of a window that lets clicks through and is drawn by the graphics card.
-  win.setOpacity(1)
   const web = setUpBrowser(win.webContents, {
     onEscape: () => {
       send({ type: 'webEscape' })

@@ -213,6 +213,11 @@ test('screenshots show the game without the overlay on it', async () => {
   await page.waitForTimeout(300)
   const [onNote] = photograph('after-screenshot', [[box.x + box.width / 2, box.y + box.height / 2]])
   expect(onNote).not.toBe(GAME_COLOR)
+  // And the screen follows what the page does from then on.
+  pressHotkey('g')
+  await expect(page.locator('[data-mode=active]')).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(photograph('reopened', [[10, 10]])[0]).not.toBe(GAME_COLOR)
 })
 
 test('recognizes the game in front and opens its notebook again next time', async () => {
