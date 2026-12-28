@@ -167,10 +167,21 @@ async function deactivate(giveBack = true): Promise<void> {
   keyboardOwed = false
   win.hide()
   win.setFocusable(false)
+  void freeKeyboard()
   if (!hasPins || !pinsVisible) return
   letClicksThrough(state.settings.clickablePins)
   raise()
   win.showInactive()
+}
+
+/** A click at the last moment can bring the closing overlay to the front again. Then the keyboard would be stuck here. */
+async function freeKeyboard(): Promise<void> {
+  const token = renderToken
+  for (const ms of [0, 50, 150, 300]) {
+    await wait(ms)
+    if (token !== renderToken || capturing || win.isDestroyed()) return
+    if (frontWindow.isStuck()) frontWindow.restore()
+  }
 }
 
 /** Whether a window lies on the screen that the overlay is on. */
@@ -191,7 +202,10 @@ async function closeWhenLeft(): Promise<void> {
     await wait(ms)
     if (mode !== 'active' || capturing || win.isFocused()) return
     const other = frontWindow.otherApp()
-    if (other) return isBehind(other) ? deactivate(false) : undefined
+    if (!other) continue
+    if (!isBehind(other)) return
+    frontWindow.remember()
+    return deactivate(false)
   }
 }
 

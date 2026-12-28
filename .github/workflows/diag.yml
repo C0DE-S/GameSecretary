@@ -3,25 +3,25 @@ on: { push: { branches: ['claude/project-thread-oxx6c0'] } }
 permissions: { contents: read }
 concurrency: { group: diag, cancel-in-progress: true }
 jobs:
-  diag:
+  random:
     runs-on: windows-latest
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        code: [before, after]
-        args: ['', '--ignore-gpu-blocklist --use-gl=angle --use-angle=d3d11-warp --enable-gpu-rasterization']
-    env: { GS_ARGS: "${{ matrix.args }}" }
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 5 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - if: matrix.code == 'before'
-        run: git checkout c282961 -- src/main/front-window.ts
       - run: npm run build
-      - if: matrix.code == 'after'
-        run: npx playwright test windows
+      - run: npx playwright test windows-chaos -g random --repeat-each 12
       - if: always()
-        run: npx playwright test windows-chaos -g random --repeat-each 12
+        run: npx playwright test windows
+  gpu:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright test --config diag/diag.config.ts

@@ -65,9 +65,14 @@ export function clickWindows(x: number, y: number): void {
 export function foregroundWindow(): string {
   return powershell(`Add-Type -Name F -Namespace W -MemberDefinition '
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);'
 $h = [W.F]::GetForegroundWindow(); $p = 0; [W.F]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null
-$x = Get-Process -Id $p; "$h $($x.ProcessName) $p '$($x.MainWindowTitle)'"`).trim()
+$x = Get-Process -Id $p; $t = New-Object System.Text.StringBuilder 200; $c = New-Object System.Text.StringBuilder 200
+[W.F]::GetWindowText($h, $t, 200) | Out-Null; [W.F]::GetClassName($h, $c, 200) | Out-Null
+"$h $($x.ProcessName) $p '$t' $c visible=$([W.F]::IsWindowVisible($h))"`).trim()
 }
 
 /** Presses Ctrl+Alt+key through the operating system. */
