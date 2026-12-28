@@ -129,6 +129,8 @@ let onRendered: ((hasPins: boolean) => void) | undefined
 function renderMode(next: Mode): Promise<boolean> {
   mode = next
   const token = ++renderToken
+  // Whoever still waits for an earlier switch need not.
+  onRendered?.(false)
   return new Promise((resolve) => {
     const timer = setTimeout(() => finish(state.widgets.some((w) => w.pinned)), 200)
     const finish = (hasPins: boolean): void => {
