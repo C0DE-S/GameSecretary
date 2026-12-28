@@ -51,7 +51,7 @@ const dataDir = join(app.getPath('userData'), 'data')
 if (!wantsGpu(dataDir)) app.disableHardwareAcceleration()
 // Otherwise the graphics card may show the overlay and a browser below it as separate layers, and the
 // see-through parts flicker whenever it changes how it does that.
-if (process.platform === 'win32') app.commandLine.appendSwitch('disable-direct-composition')
+if (process.platform === 'win32' && !process.env.GS_DCOMP) app.commandLine.appendSwitch('disable-direct-composition')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'gs-image', privileges: { standard: true, secure: true } }])
 
