@@ -1,0 +1,53 @@
+name: Windows build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist:win
+      - name: Test the packaged app
+        run: npx playwright test
+        env:
+          GS_APP: ${{ github.workspace }}\dist\win-unpacked\GameSecretary.exe
+      # The machine has no graphics card, so Windows stands in for one.
+      - name: Test the windows as a graphics card draws them
+        run: npx playwright test windows
+        env:
+          GS_APP: ${{ github.workspace }}\dist\win-unpacked\GameSecretary.exe
+          GS_ARGS: --ignore-gpu-blocklist --use-gl=angle --use-angle=d3d11-warp --enable-gpu-rasterization
+      - name: Test the installer
+        run: ./e2e/installer.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-screenshots
+          path: test-results/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameSecretary-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
