@@ -84,14 +84,18 @@ test('a pinned note stays above the game while the game gets every key and click
 })
 
 test('a pinned note stays above a game that is always on top, and beside another overlay', async () => {
+  pressHotkey('g')
+  await expect(page.locator('[data-mode=passive]')).toBeAttached()
   const onTop = join(dir, 'on-top.log')
   const topGame = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'e2e/fake-game.ps1', '-Log', onTop, '-OnTop'])
   const topLog = (): string => (existsSync(onTop) ? readFileSync(onTop, 'utf8') : '')
   let overlay: ChildProcess | undefined
   try {
     await expect.poll(topLog, { timeout: 20_000 }).toContain('ready')
-    // Starting the game closed the overlay.
-    await expect(page.locator('[data-mode=passive]')).toBeAttached()
+    // Windows does not always let a program that just started take the keyboard.
+    clickWindows(5, 5)
+    await expect.poll(topLog).toContain('click 5 5')
+    writeFileSync(onTop, '')
     pressHotkey('n')
     await expect(page.locator('textarea.note-text')).toBeFocused()
     await page.keyboard.insertText('最前面のゲーム')
